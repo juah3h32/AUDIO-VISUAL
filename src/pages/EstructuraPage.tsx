@@ -84,7 +84,7 @@ export function EstructuraPage() {
     const color = coloresDelEquipo(equipo.map((c) => c.nombre));
     const nombreProyecto = (id: string) => proyectos.find((p) => p.id === id)?.nombre ?? "Proyecto eliminado";
     const liderId =
-      usuario?.rol === "lider_audiovisual" ? usuario.id : usuarios.find((u) => u.rol === "lider_audiovisual")?.id;
+      usuario?.rol === "lider_audiovisual" ? usuario.id : usuarios.find((u) => u.activo && u.rol === "lider_audiovisual")?.id;
 
     const personas: Persona[] = equipo.map((c) => {
       const meta = metas.find((m) => m.id === c.id);

@@ -1,6 +1,6 @@
 import type { VercelRequest } from "@vercel/node";
 import { db, parseJsonObject } from "./turso.js";
-import { ErrorAuth, requerirSesion } from "./session.js";
+import { ErrorAuth, leerTokenSesion, validarCuentaDeSesion } from "./session.js";
 
 /** Mismo shape que `GestorRequisicionesPermisos` en `src/types/index.ts` — duplicado aqui
  * porque `api/` no importa de `src/` (son dos builds separados: Vite para el frontend, el
@@ -45,10 +45,17 @@ export async function cargarUsuario(uid: string): Promise<UsuarioFila | null> {
  * equivalente server-side de `usuarioAutenticado()` + `datosUsuario()` de las viejas
  * firestore.rules (ya no aplican, pero la logica de roles que sigue abajo se porto de ahi). */
 export async function requerirUsuario(req: VercelRequest): Promise<UsuarioFila> {
-  const uid = await requerirSesion(req);
-  const usuario = await cargarUsuario(uid);
-  if (!usuario) throw new ErrorAuth(403, "Tu cuenta no esta dada de alta en el sistema.");
-  return usuario;
+  const sesion = await leerTokenSesion(req);
+  const res = await db().execute({ sql: "SELECT * FROM usuarios WHERE id = ?", args: [sesion.uid] });
+  const fila = res.rows[0];
+  validarCuentaDeSesion(fila as Record<string, unknown> | undefined, sesion);
+  return {
+    id: String(fila.id),
+    nombre: String(fila.nombre),
+    correo: String(fila.correo),
+    rol: String(fila.rol),
+    gestorRequisiciones: parseJsonObject<GestorRequisicionesPermisos>(fila.gestor_requisiciones),
+  };
 }
 
 // --- Funciones de rol, portadas 1:1 de firestore.rules (NO de src/lib/roles.ts, que es mas

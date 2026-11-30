@@ -19,6 +19,7 @@ export function LoginPage() {
   const [correo, setCorreo] = useState("");
   const [estado, setEstado] = useState<EstadoCorreo | null>(null);
   const [password, setPassword] = useState("");
+  const [codigo, setCodigo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -45,6 +46,7 @@ export function LoginPage() {
   const onVolver = () => {
     setEstado(null);
     setPassword("");
+    setCodigo("");
     setError(null);
   };
 
@@ -56,7 +58,7 @@ export function LoginPage() {
       if (estado === "activa") {
         await login(correo, password);
       } else {
-        await activarCuenta(correo, password);
+        await activarCuenta(correo, password, codigo);
       }
     } catch (e) {
       setError(mensajeErrorAuth(e));
@@ -164,12 +166,29 @@ export function LoginPage() {
                 >
                   <ArrowLeft className="h-3.5 w-3.5" /> {correo}
                 </button>
+                {estado === "pendiente" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="codigo">Codigo de activacion</Label>
+                    <Input
+                      id="codigo"
+                      autoFocus
+                      autoComplete="one-time-code"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      placeholder="8 caracteres"
+                      value={codigo}
+                      onChange={(e) => setCodigo(e.target.value.toUpperCase())}
+                      required
+                    />
+                    <p className="text-xs text-muted-foreground">Te lo da quien te invito o reinicio tu contraseña.</p>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="password">{estado === "activa" ? "Contraseña" : "Nueva contraseña"}</Label>
                   <Input
                     id="password"
                     type="password"
-                    autoFocus
+                    autoFocus={estado === "activa"}
                     autoComplete={estado === "activa" ? "current-password" : "new-password"}
                     minLength={estado === "activa" ? undefined : 8}
                     value={password}

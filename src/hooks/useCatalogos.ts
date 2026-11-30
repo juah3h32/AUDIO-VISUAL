@@ -11,7 +11,9 @@ import {
   crearPlanta,
   crearSalida,
   eliminarSalida,
-  eliminarUsuario,
+  desactivarUsuario,
+  reactivarUsuario,
+  contarPendientesUsuario,
   listarColaboradores,
   listarEntregables,
   listarEquipoAV,
@@ -179,7 +181,7 @@ export function useUsuarios() {
 export function useInvitarUsuario() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: Omit<Invitacion, "creadoEn">) => crearInvitacion(data),
+    mutationFn: (data: Parameters<typeof crearInvitacion>[0]) => crearInvitacion(data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["usuarios"] }),
   });
 }
@@ -217,10 +219,29 @@ export function useReiniciarPasswordUsuario() {
   return useMutation({ mutationFn: (usuarioId: string) => reiniciarPasswordUsuario(usuarioId) });
 }
 
-export function useEliminarUsuario() {
+/** Desactivar cambia responsables de entregables/proyectos/guiones/salidas/equipo/requisiciones:
+ * se refresca todo lo que pudo cambiar de dueño, no solo la lista de usuarios. */
+export function useDesactivarUsuario() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (usuarioId: string) => eliminarUsuario(usuarioId),
+    mutationFn: ({ id, reasignarA }: { id: string; reasignarA?: string }) => desactivarUsuario(id, reasignarA),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+export function useReactivarUsuario() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (usuarioId: string) => reactivarUsuario(usuarioId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["usuarios"] }),
+  });
+}
+
+export function usePendientesUsuario(usuarioId: string | null) {
+  return useQuery({
+    queryKey: ["usuarios", "pendientes", usuarioId],
+    queryFn: () => contarPendientesUsuario(usuarioId as string),
+    enabled: Boolean(usuarioId),
+    staleTime: 0,
   });
 }

@@ -95,7 +95,7 @@ export function NuevaSalidaDialog() {
   const [repetirSemanas, setRepetirSemanas] = useState(0);
 
   const equipo = usuarios.filter(
-    (u) => u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual" || u.rol === "superadmin"
+    (u) => u.activo && (u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual" || u.rol === "superadmin")
   );
   const nombreDe = (id: string) => usuarios.find((u) => u.id === id)?.nombre ?? id;
 

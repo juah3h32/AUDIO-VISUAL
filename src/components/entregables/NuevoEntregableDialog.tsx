@@ -102,7 +102,7 @@ export function NuevoEntregableDialog() {
   const colaboradores = useMemo(() => {
     const porResponsable = entregablesPorResponsable(entregables);
     return usuarios
-      .filter((u) => u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual")
+      .filter((u) => u.activo && (u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual"))
       .map((u) => {
         const perfil = equipo.find((c) => c.id === u.id);
         return {

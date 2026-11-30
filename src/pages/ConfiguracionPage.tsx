@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, BookOpen, FileDown, KeyRound, Loader2, Trash2 } from "lucide-react";
+import { AlertTriangle, BookOpen, FileDown, KeyRound, Loader2, RotateCcw, Trash2, UserX } from "lucide-react";
 import {
   useActualizarGestorRequisiciones,
   useActualizarRolUsuario,
-  useEliminarUsuario,
+  useReactivarUsuario,
   useReiniciarPasswordUsuario,
   useUsuarios,
 } from "@/hooks/useCatalogos";
@@ -19,9 +19,11 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DemoBadge } from "@/components/DemoBadge";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { InvitarUsuarioDialog } from "@/components/configuracion/InvitarUsuarioDialog";
+import { DesactivarUsuarioDialog } from "@/components/configuracion/DesactivarUsuarioDialog";
+import { CodigoActivacionDialog, type DatosCodigo } from "@/components/configuracion/CodigoActivacionDialog";
 import { PASOS_GUIA, SLIDE_GUIA_H, SLIDE_GUIA_W, SlideCapsula, SlidePortada } from "@/components/configuracion/GuiaProduccionDoc";
 import { descargarNodoComoPdf } from "@/lib/pdf";
-import type { GestorRequisicionesPermisos } from "@/types";
+import type { GestorRequisicionesPermisos, Usuario } from "@/types";
 
 /** Vista previa a escala de UNA diapositiva (tamaño fijo) dentro de la tarjeta — mismo truco que
  * VistaPreviaEscalada.tsx (reportes), pero generico en ancho/alto para reusarlo con miniaturas
@@ -67,17 +69,31 @@ const PERMISO_SIN_FUNCIONALIDAD: Partial<Record<keyof typeof PERMISO_LABELS, str
   notificacionesCorreo: "Aun no hay envio de correo (requiere Cloud Functions, ver SECURITY.md).",
 };
 
+/** Mismo candado que el servidor (api/db/usuarios.ts `puedeAdministrarRol`): el lider no
+ * reinicia ni desactiva a otro lider ni a un superadmin. */
+function puedeAdministrar(actual: Usuario | null, objetivo: Usuario): boolean {
+  if (!actual || actual.id === objetivo.id) return false;
+  if (actual.rol === "superadmin") return true;
+  if (actual.rol === "lider_audiovisual") return objetivo.rol !== "superadmin" && objetivo.rol !== "lider_audiovisual";
+  return false;
+}
+
 export function ConfiguracionPage() {
   const { usuario: usuarioActual } = useAuth();
-  const { data: usuarios = [] } = useUsuarios();
+  const { data: todosLosUsuarios = [] } = useUsuarios();
+  const usuarios = todosLosUsuarios.filter((u) => u.activo);
+  const desactivados = todosLosUsuarios.filter((u) => !u.activo);
   const gestor = usuarios.find((u) => u.gestorRequisiciones?.activo);
   const [permisos, setPermisos] = useState<GestorRequisicionesPermisos | undefined>();
   const actualizarGestor = useActualizarGestorRequisiciones();
   const actualizarRol = useActualizarRolUsuario();
   const reiniciarPassword = useReiniciarPasswordUsuario();
-  const eliminarUsuario = useEliminarUsuario();
-  const [usuarioAReiniciar, setUsuarioAReiniciar] = useState<{ id: string; nombre: string } | null>(null);
-  const [usuarioAEliminar, setUsuarioAEliminar] = useState<{ id: string; nombre: string } | null>(null);
+  const reactivarUsuario = useReactivarUsuario();
+  const [usuarioAReiniciar, setUsuarioAReiniciar] = useState<Usuario | null>(null);
+  const [errorReinicio, setErrorReinicio] = useState<string | null>(null);
+  const [codigoReinicio, setCodigoReinicio] = useState<DatosCodigo | null>(null);
+  const [usuarioADesactivar, setUsuarioADesactivar] = useState<Usuario | null>(null);
+  const [errorReactivar, setErrorReactivar] = useState<string | null>(null);
   const [confirmarReset, setConfirmarReset] = useState(false);
   const [reseteando, setReseteando] = useState(false);
   const [errorReset, setErrorReset] = useState<string | null>(null);
@@ -208,6 +224,7 @@ export function ConfiguracionPage() {
                   </TableCell>
                   {puedeGestionarUsuarios(usuarioActual) && (
                     <TableCell className="text-right">
+                      {puedeAdministrar(usuarioActual, u) ? (
                       <div className="flex justify-end gap-1.5">
                         <Button
                           type="button"
@@ -215,25 +232,26 @@ export function ConfiguracionPage() {
                           size="sm"
                           className="h-9 gap-1 px-2.5 text-xs"
                           title="Reiniciar contraseña — la persona crea una nueva al entrar"
-                          onClick={() => setUsuarioAReiniciar({ id: u.id, nombre: u.nombre })}
+                          onClick={() => setUsuarioAReiniciar(u)}
                         >
                           <KeyRound className="h-3.5 w-3.5" />
                           Reiniciar contraseña
                         </Button>
-                        {u.id !== usuarioActual?.id && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-9 gap-1 px-2.5 text-xs text-destructive hover:bg-destructive/10"
-                            title="Eliminar usuario"
-                            onClick={() => setUsuarioAEliminar({ id: u.id, nombre: u.nombre })}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            Eliminar
-                          </Button>
-                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-9 gap-1 px-2.5 text-xs text-destructive hover:bg-destructive/10"
+                          title="Desactivar — pierde acceso y su trabajo abierto pasa a otra persona"
+                          onClick={() => setUsuarioADesactivar(u)}
+                        >
+                          <UserX className="h-3.5 w-3.5" />
+                          Desactivar
+                        </Button>
                       </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                   )}
                 </TableRow>
@@ -242,6 +260,69 @@ export function ConfiguracionPage() {
           </Table>
         </CardContent>
       </Card>
+
+      {desactivados.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Usuarios desactivados</CardTitle>
+            <CardDescription>
+              Sin acceso al sistema. Su historial se conserva. Al reactivar entran con su misma contraseña.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Nombre</TableHead>
+                  <TableHead>Correo</TableHead>
+                  <TableHead>Rol</TableHead>
+                  <TableHead>Desactivado</TableHead>
+                  {puedeGestionarUsuarios(usuarioActual) && <TableHead className="text-right">Acceso</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {desactivados.map((u) => (
+                  <TableRow key={u.id} className="text-muted-foreground">
+                    <TableCell className="font-medium">{u.nombre}</TableCell>
+                    <TableCell>{u.correo}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{ROLE_LABELS[u.rol]}</Badge>
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {u.desactivadoEn ? new Date(u.desactivadoEn).toLocaleDateString("es-MX", { timeZone: "America/Mexico_City" }) : "—"}
+                    </TableCell>
+                    {puedeGestionarUsuarios(usuarioActual) && (
+                      <TableCell className="text-right">
+                        {puedeAdministrar(usuarioActual, u) && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-9 gap-1 px-2.5 text-xs"
+                            disabled={reactivarUsuario.isPending}
+                            onClick={async () => {
+                              setErrorReactivar(null);
+                              try {
+                                await reactivarUsuario.mutateAsync(u.id);
+                              } catch (e) {
+                                setErrorReactivar(e instanceof Error ? e.message : "No se pudo reactivar.");
+                              }
+                            }}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Reactivar
+                          </Button>
+                        )}
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {errorReactivar && <p className="p-3 text-xs text-destructive">{errorReactivar}</p>}
+          </CardContent>
+        </Card>
+      )}
 
       {gestor && permisos && (
         <Card>
@@ -393,33 +474,38 @@ export function ConfiguracionPage() {
       <ConfirmDialog
         open={Boolean(usuarioAReiniciar)}
         onOpenChange={(v) => {
-          if (!v) setUsuarioAReiniciar(null);
+          if (!v) {
+            setUsuarioAReiniciar(null);
+            setErrorReinicio(null);
+          }
         }}
         title={`¿Reiniciar la contraseña de ${usuarioAReiniciar?.nombre}?`}
-        description="La cuenta vuelve a quedar como una invitacion pendiente: la proxima vez que entre a login con su correo, el sistema le pedira crear una contraseña nueva. No pierde su rol ni su historial."
+        description={
+          <>
+            <p>
+              Se cierran sus sesiones abiertas y veras un codigo de activacion para pasarle. Con su correo
+              + ese codigo crea una contraseña nueva. No pierde su rol ni su historial.
+            </p>
+            {errorReinicio && <p className="mt-2 font-medium text-destructive">{errorReinicio}</p>}
+          </>
+        }
         confirmLabel={reiniciarPassword.isPending ? "Reiniciando..." : "Reiniciar contraseña"}
         onConfirm={async () => {
-          if (!usuarioAReiniciar) return;
-          await reiniciarPassword.mutateAsync(usuarioAReiniciar.id);
-          setUsuarioAReiniciar(null);
+          if (!usuarioAReiniciar || reiniciarPassword.isPending) return;
+          setErrorReinicio(null);
+          try {
+            const r = await reiniciarPassword.mutateAsync(usuarioAReiniciar.id);
+            setCodigoReinicio({ nombre: usuarioAReiniciar.nombre, correo: usuarioAReiniciar.correo, ...r });
+            setUsuarioAReiniciar(null);
+          } catch (e) {
+            setErrorReinicio(e instanceof Error ? e.message : "No se pudo reiniciar.");
+          }
         }}
       />
 
-      <ConfirmDialog
-        open={Boolean(usuarioAEliminar)}
-        onOpenChange={(v) => {
-          if (!v) setUsuarioAEliminar(null);
-        }}
-        title={`¿Eliminar a ${usuarioAEliminar?.nombre}?`}
-        description="Se borra su cuenta y pierde acceso al sistema de inmediato. Sus requisiciones, proyectos y entregables ya asignados no se borran. No se puede deshacer."
-        confirmLabel={eliminarUsuario.isPending ? "Eliminando..." : "Eliminar usuario"}
-        destructive
-        onConfirm={async () => {
-          if (!usuarioAEliminar) return;
-          await eliminarUsuario.mutateAsync(usuarioAEliminar.id);
-          setUsuarioAEliminar(null);
-        }}
-      />
+      <CodigoActivacionDialog datos={codigoReinicio} onClose={() => setCodigoReinicio(null)} />
+
+      <DesactivarUsuarioDialog usuario={usuarioADesactivar} onClose={() => setUsuarioADesactivar(null)} />
     </div>
   );
 }

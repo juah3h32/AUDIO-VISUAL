@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { SignJWT, jwtVerify } from "jose";
+import { db } from "./turso.js";
 
 export class ErrorAuth extends Error {
   constructor(
@@ -19,9 +20,11 @@ function secreto(): Uint8Array {
   return new TextEncoder().encode(valor);
 }
 
-/** Firma una sesion nueva para este usuario (uid = id en la tabla `usuarios`). */
-export async function firmarSesion(uid: string): Promise<string> {
-  return new SignJWT({ uid })
+/** Firma una sesion nueva para este usuario (uid = id en la tabla `usuarios`). `version` =
+ * `usuarios.sesion_version` al momento de firmar: desactivar o reiniciar la contraseña la
+ * incrementa y todas las cookies firmadas antes dejan de valer (revocacion). */
+export async function firmarSesion(uid: string, version = 0): Promise<string> {
+  return new SignJWT({ uid, v: version })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${DURACION_SEGUNDOS}s`)
@@ -52,15 +55,44 @@ export function borrarCookieSesion(res: VercelResponse): void {
   res.setHeader("Set-Cookie", partes.join("; "));
 }
 
-/** Verifica la cookie de sesion y devuelve el `uid`. Lanza ErrorAuth(401) si falta o no es valida. */
-export async function requerirSesion(req: VercelRequest): Promise<string> {
+export interface SesionToken {
+  uid: string;
+  /** Tokens firmados antes de existir `sesion_version` no traen `v` — cuentan como 0. */
+  version: number;
+}
+
+/** Solo valida firma/expiracion del JWT — NO consulta la base. Usar `requerirSesion` (o
+ * `requerirUsuario` de authz.ts) en endpoints: esos ademas revisan cuenta activa y version. */
+export async function leerTokenSesion(req: VercelRequest): Promise<SesionToken> {
   const token = req.cookies?.[COOKIE];
   if (!token) throw new ErrorAuth(401, "Falta tu sesion de AV Control.");
   try {
     const { payload } = await jwtVerify(token, secreto());
     if (typeof payload.uid !== "string" || !payload.uid) throw new Error("payload invalido");
-    return payload.uid;
+    return { uid: payload.uid, version: typeof payload.v === "number" ? payload.v : 0 };
   } catch {
     throw new ErrorAuth(401, "Tu sesion expiro o no es valida. Vuelve a iniciar sesion.");
   }
+}
+
+/** Mismo criterio en todos los endpoints: la cuenta existe, esta activa y la cookie no fue
+ * revocada. 401 (no 403) para que el frontend lo trate como "sesion terminada" y mande a login. */
+export function validarCuentaDeSesion(
+  fila: Record<string, unknown> | undefined,
+  sesion: SesionToken
+): asserts fila is Record<string, unknown> {
+  if (!fila) throw new ErrorAuth(401, "Tu cuenta ya no existe. Vuelve a iniciar sesion.");
+  const activo = fila.activo === 1 || fila.activo === "1" || fila.activo === true;
+  if (!activo) throw new ErrorAuth(401, "Tu cuenta esta desactivada. Contacta a un administrador.");
+  if ((Number(fila.sesion_version) || 0) !== sesion.version) {
+    throw new ErrorAuth(401, "Tu sesion fue cerrada por un administrador. Vuelve a iniciar sesion.");
+  }
+}
+
+/** Verifica la cookie de sesion + que la cuenta siga activa y no revocada. Devuelve el `uid`. */
+export async function requerirSesion(req: VercelRequest): Promise<string> {
+  const sesion = await leerTokenSesion(req);
+  const res = await db().execute({ sql: "SELECT activo, sesion_version FROM usuarios WHERE id = ?", args: [sesion.uid] });
+  validarCuentaDeSesion(res.rows[0] as Record<string, unknown> | undefined, sesion);
+  return sesion.uid;
 }

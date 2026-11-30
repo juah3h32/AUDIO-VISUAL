@@ -1,5 +1,6 @@
 import { esModoDemo } from "@/lib/modoDemo";
 import { apiFetch } from "@/lib/apiClient";
+import type { CodigoActivacion } from "@/services/invitacionesService";
 import { DEMO_COLABORADORES, DEMO_EQUIPO_AV, DEMO_SALIDAS, DEMO_USUARIOS } from "@/data/demoData";
 import { demoEntregablesActuales } from "@/services/entregablesService";
 import type {
@@ -172,16 +173,45 @@ export async function actualizarRolUsuario(usuarioId: string, rol: Usuario["rol"
 }
 
 /** No hay "olvide mi contraseña" con correo (no hay servicio de envio configurado) — en su lugar
- * un admin reinicia la cuenta a "pendiente de activar", igual que una invitacion nueva: la
- * persona entra a login con su correo y crea una contraseña de nuevo, sin perder rol ni historial. */
-export async function reiniciarPasswordUsuario(usuarioId: string): Promise<void> {
-  if (esModoDemo) return;
-  await apiFetch(`/api/db/usuarios?id=${encodeURIComponent(usuarioId)}&action=reiniciar-password`, {
+ * un admin reinicia la cuenta a "pendiente de activar" y recibe un codigo de un solo uso que le
+ * pasa a la persona: entra a login con su correo + codigo y crea una contraseña nueva, sin perder
+ * rol ni historial. Cierra todas sus sesiones abiertas. */
+export async function reiniciarPasswordUsuario(usuarioId: string): Promise<CodigoActivacion> {
+  if (esModoDemo) return { codigo: "DEMO2345", codigoExpira: new Date(Date.now() + 72 * 3600_000).toISOString() };
+  return apiFetch<CodigoActivacion>(`/api/db/usuarios?id=${encodeURIComponent(usuarioId)}&action=reiniciar-password`, {
     method: "PATCH",
   });
 }
 
-export async function eliminarUsuario(usuarioId: string): Promise<void> {
+export interface PendientesUsuario {
+  entregables: number;
+  proyectos: number;
+  guiones: number;
+  salidas: number;
+  equipo: number;
+  requisiciones: number;
+  total: number;
+}
+
+/** Trabajo ABIERTO a nombre de la persona (lo cerrado se queda con ella como historial). */
+export async function contarPendientesUsuario(usuarioId: string): Promise<PendientesUsuario> {
+  if (esModoDemo) return { entregables: 0, proyectos: 0, guiones: 0, salidas: 0, equipo: 0, requisiciones: 0, total: 0 };
+  return apiFetch<PendientesUsuario>(`/api/db/usuarios?id=${encodeURIComponent(usuarioId)}&action=pendientes`);
+}
+
+/** Desactiva (no borra): ya no entra, se cierran sus sesiones y su trabajo abierto pasa a
+ * `reasignarA`. Historial y comentarios se conservan. Reversible con `reactivarUsuario`. */
+export async function desactivarUsuario(usuarioId: string, reasignarA?: string): Promise<void> {
   if (esModoDemo) return;
-  await apiFetch(`/api/db/usuarios?id=${encodeURIComponent(usuarioId)}`, { method: "DELETE" });
+  const params = new URLSearchParams({ id: usuarioId });
+  if (reasignarA) params.set("reasignarA", reasignarA);
+  await apiFetch(`/api/db/usuarios?${params.toString()}`, { method: "DELETE" });
+}
+
+export async function reactivarUsuario(usuarioId: string): Promise<void> {
+  if (esModoDemo) return;
+  await apiFetch(`/api/db/usuarios?id=${encodeURIComponent(usuarioId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ activo: true }),
+  });
 }

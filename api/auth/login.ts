@@ -52,7 +52,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!parseBool(fila.activo)) throw new ErrorAuth(403, "Tu cuenta esta desactivada. Contacta a un administrador.");
 
     await limpiarIntentos(correo);
-    setCookieSesion(res, await firmarSesion(String(fila.id)));
+    setCookieSesion(res, await firmarSesion(String(fila.id), Number(fila.sesion_version) || 0));
     res.status(200).json(filaAUsuario(fila as Record<string, unknown>));
   });
 }

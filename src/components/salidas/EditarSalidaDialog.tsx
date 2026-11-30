@@ -49,8 +49,12 @@ export function EditarSalidaDialog({ salida }: { salida: SalidaGrabacion }) {
   const [error, setError] = useState<string | null>(null);
   const actualizar = useActualizarSalida();
   const { data: usuarios = [] } = useUsuarios();
+  // Quien ya estaba asignado se sigue mostrando aunque este desactivado (salida pasada), para
+  // que el formulario no pierda la seleccion actual.
   const equipo = usuarios.filter(
-    (u) => u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual" || u.rol === "superadmin"
+    (u) =>
+      (u.activo || salida.personalAsignado.includes(u.id) || u.id === salida.responsableProduccionId) &&
+      (u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual" || u.rol === "superadmin")
   );
 
   const {

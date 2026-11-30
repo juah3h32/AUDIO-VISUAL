@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { db, parseJsonArray, parseJsonObject, parseBool } from "../_shared/turso.js";
 import { manejarApi } from "../_shared/http.js";
-import { ErrorAuth, requerirSesion } from "../_shared/session.js";
+import { leerTokenSesion, validarCuentaDeSesion } from "../_shared/session.js";
 
 function filaAUsuario(f: Record<string, unknown>) {
   return {
@@ -26,9 +26,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.status(405).json({ error: "Metodo no soportado." });
       return;
     }
-    const uid = await requerirSesion(req);
-    const fila = await db().execute({ sql: "SELECT * FROM usuarios WHERE id = ?", args: [uid] });
-    if (!fila.rows[0]) throw new ErrorAuth(401, "Tu cuenta ya no existe. Vuelve a iniciar sesion.");
+    const sesion = await leerTokenSesion(req);
+    const fila = await db().execute({ sql: "SELECT * FROM usuarios WHERE id = ?", args: [sesion.uid] });
+    validarCuentaDeSesion(fila.rows[0] as Record<string, unknown> | undefined, sesion);
     res.status(200).json(filaAUsuario(fila.rows[0] as Record<string, unknown>));
   });
 }

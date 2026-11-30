@@ -32,6 +32,7 @@ export interface Usuario {
   avatarUrl?: string;
   gestorRequisiciones?: GestorRequisicionesPermisos;
   activo: boolean;
+  desactivadoEn?: string;
   creadoEn: string;
 }
 
@@ -389,6 +390,8 @@ export interface RegistroGrabacion {
   nota?: string;
   creadoPorId: string;
   creadoEn: string;
+  /** Vencimiento del codigo de activacion (72 h). El codigo en si solo se ve al crearlo. */
+  codigoExpira?: string;
 }
 
 export type EstadoToma =

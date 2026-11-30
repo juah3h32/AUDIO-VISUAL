@@ -35,7 +35,7 @@ export function useColaboradoresDelEquipo(): {
   } = useColaboradores();
 
   const deUsuarios: Colaborador[] = usuarios
-    .filter((u) => u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual")
+    .filter((u) => u.activo && (u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual"))
     .map((u) => {
       const extra = colaboradores.find((c) => normalizar(c.nombre) === normalizar(u.nombre));
       return {

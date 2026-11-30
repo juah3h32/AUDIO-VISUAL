@@ -472,7 +472,7 @@ export function RevisarEntregableDialog({
    * aprobar (mismo criterio que el boton Aprobar: `esGestorRequisiciones`/superadmin). */
   const notificarRevisores = (texto: string) => {
     usuarios
-      .filter((u) => u.id !== usuario.id && (u.rol === "superadmin" || esGestorRequisiciones(u)))
+      .filter((u) => u.activo && u.id !== usuario.id && (u.rol === "superadmin" || esGestorRequisiciones(u)))
       .forEach((u) => notificarA(u.id, texto));
   };
 
@@ -2923,7 +2923,7 @@ export function RevisarEntregableDialog({
                         no esta en ese grupo (ej. su cuenta cambio de rol), se agrega igual para
                         que el Select no se quede sin opcion seleccionada. */}
                     {usuarios
-                      .filter((u) => puedeSubirVideos(u) || u.id === entregable.responsableId)
+                      .filter((u) => (u.activo && puedeSubirVideos(u)) || u.id === entregable.responsableId)
                       .map((u) => (
                         <SelectItem key={u.id} value={u.id}>
                           {u.nombre}

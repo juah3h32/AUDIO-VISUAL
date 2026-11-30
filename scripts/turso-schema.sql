@@ -20,7 +20,11 @@ CREATE TABLE IF NOT EXISTS usuarios (
   gestor_requisiciones TEXT,
   password_hash TEXT,
   activo INTEGER NOT NULL DEFAULT 1,
-  creado_en TEXT NOT NULL
+  creado_en TEXT NOT NULL,
+  codigo_activacion_hash TEXT,
+  codigo_activacion_expira TEXT,
+  sesion_version INTEGER NOT NULL DEFAULT 0,
+  desactivado_en TEXT
 );
 
 CREATE TABLE IF NOT EXISTS invitaciones (
@@ -29,7 +33,9 @@ CREATE TABLE IF NOT EXISTS invitaciones (
   rol TEXT NOT NULL,
   gestor_requisiciones TEXT,
   creado_por_id TEXT NOT NULL,
-  creado_en TEXT NOT NULL
+  creado_en TEXT NOT NULL,
+  codigo_hash TEXT,
+  codigo_expira TEXT
 );
 
 CREATE TABLE IF NOT EXISTS contadores (

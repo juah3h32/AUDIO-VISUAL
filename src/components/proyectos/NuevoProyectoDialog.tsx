@@ -57,7 +57,7 @@ export function NuevoProyectoDialog() {
 
   const aprobadas = requisiciones.filter((r) => r.estado === "aprobada" || r.estado === "en_planeacion");
   const equipo = usuarios.filter(
-    (u) => u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual" || u.rol === "superadmin"
+    (u) => u.activo && (u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual" || u.rol === "superadmin")
   );
 
   const onSubmit = async (values: FormValues) => {

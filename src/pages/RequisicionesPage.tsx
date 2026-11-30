@@ -116,7 +116,7 @@ function RequisicionDetalleDialog({
   const { data: usuarios = [] } = useUsuarios();
   const { data: proyectos = [] } = useProyectos();
   const asignarGestor = useAsignarGestorRequisicion();
-  const gestoresDisponibles = usuarios.filter((u) => u.gestorRequisiciones?.activo);
+  const gestoresDisponibles = usuarios.filter((u) => u.activo && u.gestorRequisiciones?.activo);
   const veSolicitante = gestorTienePermiso(usuario, "verInfoSolicitante");
   const veProyecto = gestorTienePermiso(usuario, "verInfoProyectoVinculado");
   const veProduccion = gestorTienePermiso(usuario, "verFechasYEstadosProduccion");

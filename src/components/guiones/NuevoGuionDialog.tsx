@@ -53,7 +53,7 @@ export function NuevoGuionDialog() {
   } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { proyectoId: SIN_PROYECTO } });
 
   const colaboradores = usuarios.filter(
-    (u) => u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual" || u.rol === "superadmin"
+    (u) => u.activo && (u.rol === "colaborador_audiovisual" || u.rol === "lider_audiovisual" || u.rol === "superadmin")
   );
 
   const proyectoIdActual = watch("proyectoId");

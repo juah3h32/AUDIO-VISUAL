@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ExternalLink } from "lucide-react";
-import { useEntregables, useEquipoAV } from "@/hooks/useCatalogos";
+import { ExternalLink, UserX } from "lucide-react";
+import { useEntregables, useEquipoAV, useUsuarios } from "@/hooks/useCatalogos";
 import { useColaboradoresDelEquipo } from "@/hooks/useColaboradoresDelEquipo";
 import { useAuth } from "@/context/AuthContext";
 import { puedeGestionarUsuarios } from "@/lib/roles";
@@ -13,13 +13,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DemoBadge } from "@/components/DemoBadge";
 import { NuevoColaboradorDialog } from "@/components/equipo/NuevoColaboradorDialog";
 import { EditarEspecialidadesDialog } from "@/components/equipo/EditarEspecialidadesDialog";
+import { DesactivarUsuarioDialog } from "@/components/configuracion/DesactivarUsuarioDialog";
+import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { aCatalogo } from "@/lib/especialidades";
 import { coloresDelEquipo } from "@/lib/avatar";
 import { cargaDeTrabajo, entregablesPorResponsable, nivelCumplimiento, rendimientoSemanal, semana, type CargaTrabajo } from "@/lib/rendimiento";
-import type { EstadoEquipo } from "@/types";
+import type { Colaborador, EstadoEquipo } from "@/types";
 
 function iniciales(nombre: string) {
   return nombre
@@ -63,6 +65,28 @@ export function EquipoPage() {
   } = useColaboradoresDelEquipo();
   const { data: entregables = [] } = useEntregables();
   const esLider = puedeGestionarUsuarios(usuario);
+  const { data: usuarios = [] } = useUsuarios();
+  const [aDesactivar, setADesactivar] = useState<Pick<Colaborador, "id" | "nombre"> | null>(null);
+  /** Mismo candado que el servidor: nadie se desactiva a si mismo y el lider no desactiva a otro
+   * lider. Solo cuentas reales — los externos sin login no tienen acceso que quitar. */
+  const puedeDesactivar = (c: Colaborador) => {
+    if (!c.tieneCuenta || !usuario || c.id === usuario.id) return false;
+    if (usuario.rol === "superadmin") return true;
+    return usuario.rol === "lider_audiovisual" && usuarios.find((u) => u.id === c.id)?.rol !== "lider_audiovisual";
+  };
+  const botonDesactivar = (c: Colaborador) =>
+    esLider && puedeDesactivar(c) ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
+        title={`Desactivar a ${c.nombre} — pierde acceso y su trabajo abierto pasa a otra persona`}
+        onClick={() => setADesactivar({ id: c.id, nombre: c.nombre })}
+      >
+        <UserX className="h-3.5 w-3.5" /> Desactivar
+      </Button>
+    ) : null;
 
   // Carga y avance de la semana calculados de los entregables reales de cada persona.
   const filas = useMemo(() => {
@@ -133,6 +157,7 @@ export function EquipoPage() {
                               <span className="text-xs text-muted-foreground">Sin asignar</span>
                             )}
                             {esLider && <EditarEspecialidadesDialog colaborador={c} />}
+                            {botonDesactivar(c)}
                           </div>
                           <div className="mt-3 space-y-2">
                             <div>
@@ -206,6 +231,7 @@ export function EquipoPage() {
                                   <span className="text-xs text-muted-foreground">Sin asignar</span>
                                 )}
                                 {esLider && <EditarEspecialidadesDialog colaborador={c} />}
+                                {botonDesactivar(c)}
                               </div>
                             </TableCell>
                             <TableCell className="w-44">
@@ -320,6 +346,8 @@ export function EquipoPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <DesactivarUsuarioDialog usuario={aDesactivar} onClose={() => setADesactivar(null)} />
     </div>
   );
 }
