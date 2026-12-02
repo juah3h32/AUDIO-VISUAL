@@ -1,0 +1,440 @@
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ChevronRight,
+  Download,
+  ExternalLink,
+  File as FileIcon,
+  FileText,
+  Film,
+  Folder,
+  Image as ImageIcon,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { LoadingState } from "@/components/ui/loading-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { SubirMaterialDialog } from "@/components/biblioteca/SubirMaterialDialog";
+import { formatoFecha, formatoTamano } from "@/components/biblioteca/formato";
+import { cn } from "@/lib/utils";
+import {
+  borrarDeBiblioteca,
+  buscarEnBiblioteca,
+  esNativoGoogle,
+  listarCarpeta,
+  obtenerInfoBiblioteca,
+  urlDescarga,
+  type InfoBiblioteca,
+  type ItemBiblioteca,
+} from "@/services/bibliotecaService";
+
+/**
+ * Biblioteca de material por division. Todo vive en Drive (ver `api/biblioteca.ts`); aqui se
+ * navega, se ve, se descarga y se sube sin salir de la app. La carpeta abierta va en la URL
+ * (`?c=`) para que "atras" del navegador funcione y se pueda compartir el link.
+ */
+export function BibliotecaPage() {
+  const [params, setParams] = useSearchParams();
+  const carpetaId = params.get("c");
+  const [texto, setTexto] = useState("");
+  const [busqueda, setBusqueda] = useState("");
+  const [subirAbierto, setSubirAbierto] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setBusqueda(texto.trim()), 400);
+    return () => clearTimeout(t);
+  }, [texto]);
+
+  const info = useQuery({ queryKey: ["biblioteca", "info"], queryFn: obtenerInfoBiblioteca, staleTime: 10 * 60 * 1000 });
+
+  const abrir = (id: string | null) => {
+    setTexto("");
+    setParams(id ? { c: id } : {});
+  };
+
+  const divisionActual = useMemo(() => {
+    if (!info.data || !carpetaId) return undefined;
+    return info.data.divisiones.find((d) => d.carpetaId === carpetaId)?.clave;
+  }, [info.data, carpetaId]);
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Biblioteca" description="Material por división: ver, descargar y subir. Todo queda ordenado en Drive.">
+        {info.data && (
+          <a href={info.data.raizUrl} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <ExternalLink className="h-3.5 w-3.5" /> Abrir en Drive
+          </a>
+        )}
+        {info.data?.puedeSubir && (
+          <Button size="sm" onClick={() => setSubirAbierto(true)}>
+            <Upload className="h-3.5 w-3.5" /> Subir material
+          </Button>
+        )}
+      </PageHeader>
+
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          placeholder="Buscar en toda la biblioteca (nombre de archivo)…"
+          className="pl-9 pr-9"
+        />
+        {texto && (
+          <button
+            type="button"
+            aria-label="Limpiar búsqueda"
+            onClick={() => setTexto("")}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-text-primary"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {info.isLoading ? (
+        <LoadingState label="Cargando biblioteca…" />
+      ) : info.isError || !info.data ? (
+        <ErrorState
+          label={info.error instanceof Error ? info.error.message : "No se pudo cargar la biblioteca."}
+          onRetry={() => info.refetch()}
+        />
+      ) : busqueda.length >= 2 ? (
+        <Resultados info={info.data} texto={busqueda} onAbrirCarpeta={abrir} />
+      ) : carpetaId ? (
+        <VistaCarpeta info={info.data} carpetaId={carpetaId} onAbrirCarpeta={abrir} />
+      ) : (
+        <GridDivisiones info={info.data} onAbrir={abrir} />
+      )}
+
+      {info.data && (
+        <SubirMaterialDialog
+          info={info.data}
+          open={subirAbierto}
+          onOpenChange={setSubirAbierto}
+          divisionInicial={divisionActual}
+        />
+      )}
+    </div>
+  );
+}
+
+function GridDivisiones({ info, onAbrir }: { info: InfoBiblioteca; onAbrir: (id: string) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {info.divisiones.map((d) => (
+        <button
+          key={d.clave}
+          type="button"
+          onClick={() => onAbrir(d.carpetaId)}
+          className="group flex aspect-[4/3] flex-col justify-between rounded-lg border border-border bg-card p-4 text-left transition-colors hover:border-accent hover:bg-bg-secondary"
+        >
+          <span className="text-3xl font-bold leading-none text-accent/60 group-hover:text-accent">{d.numero}</span>
+          <span>
+            <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">División {d.numero}</span>
+            <span className="block text-base font-bold uppercase leading-tight text-text-primary">{d.nombre}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function VistaCarpeta({
+  info,
+  carpetaId,
+  onAbrirCarpeta,
+}: {
+  info: InfoBiblioteca;
+  carpetaId: string;
+  onAbrirCarpeta: (id: string | null) => void;
+}) {
+  const consulta = useInfiniteQuery({
+    queryKey: ["biblioteca", "carpeta", carpetaId],
+    queryFn: ({ pageParam }) => listarCarpeta(carpetaId, pageParam || undefined),
+    initialPageParam: "",
+    getNextPageParam: (ultima) => ultima.siguientePagina ?? undefined,
+  });
+
+  if (consulta.isLoading) return <LoadingState />;
+  if (consulta.isError || !consulta.data) {
+    return (
+      <ErrorState
+        label={consulta.error instanceof Error ? consulta.error.message : "No se pudo abrir la carpeta."}
+        onRetry={() => consulta.refetch()}
+      />
+    );
+  }
+
+  const ruta = consulta.data.pages[0].ruta;
+  const items = consulta.data.pages.flatMap((p) => p.items);
+  const carpetas = items.filter((i) => i.esCarpeta);
+  const archivos = items.filter((i) => !i.esCarpeta);
+
+  return (
+    <div className="space-y-4">
+      <nav className="flex flex-wrap items-center gap-1 text-sm">
+        {ruta.map((r, i) => {
+          const ultimo = i === ruta.length - 1;
+          return (
+            <span key={r.id} className="flex items-center gap-1">
+              {i > 0 && <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}
+              {ultimo ? (
+                <span className="font-semibold text-text-primary">{r.nombre}</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onAbrirCarpeta(i === 0 ? null : r.id)}
+                  className="text-muted-foreground hover:text-text-primary hover:underline"
+                >
+                  {r.nombre}
+                </button>
+              )}
+            </span>
+          );
+        })}
+      </nav>
+
+      {carpetas.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {carpetas.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onAbrirCarpeta(c.id)}
+              className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-left text-sm hover:bg-bg-secondary"
+            >
+              <Folder className="h-4 w-4 shrink-0 text-accent" />
+              <span className="min-w-0 flex-1 truncate font-medium">{c.nombre}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {archivos.length > 0 ? (
+        <GridArchivos info={info} items={archivos} />
+      ) : carpetas.length === 0 ? (
+        <p className="py-10 text-center text-sm text-muted-foreground">
+          Carpeta vacía.{info.puedeSubir ? " Usa “Subir material” para agregar archivos." : ""}
+        </p>
+      ) : null}
+
+      {consulta.hasNextPage && (
+        <div className="flex justify-center">
+          <Button variant="outline" size="sm" onClick={() => consulta.fetchNextPage()} disabled={consulta.isFetchingNextPage}>
+            {consulta.isFetchingNextPage ? "Cargando…" : "Cargar más"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Resultados({
+  info,
+  texto,
+  onAbrirCarpeta,
+}: {
+  info: InfoBiblioteca;
+  texto: string;
+  onAbrirCarpeta: (id: string | null) => void;
+}) {
+  const consulta = useQuery({ queryKey: ["biblioteca", "buscar", texto], queryFn: () => buscarEnBiblioteca(texto) });
+  if (consulta.isLoading) return <LoadingState label="Buscando…" />;
+  if (consulta.isError || !consulta.data) {
+    return <ErrorState label="No se pudo buscar." onRetry={() => consulta.refetch()} />;
+  }
+  const { items } = consulta.data;
+  if (!items.length) {
+    return (
+      <p className="py-10 text-center text-sm text-muted-foreground">
+        Sin resultados para “{texto}”.{" "}
+        <button type="button" className="underline" onClick={() => onAbrirCarpeta(null)}>
+          Ver divisiones
+        </button>
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">
+        {items.length} resultado{items.length === 1 ? "" : "s"}
+        {items.length >= 100 ? " (se muestran los primeros 100)" : ""}
+      </p>
+      <GridArchivos info={info} items={items} mostrarDivision />
+    </div>
+  );
+}
+
+function iconoDe(mime: string) {
+  if (mime.startsWith("video/")) return Film;
+  if (mime.startsWith("image/")) return ImageIcon;
+  if (mime === "application/pdf" || mime.includes("document")) return FileText;
+  return FileIcon;
+}
+
+function GridArchivos({
+  info,
+  items,
+  mostrarDivision,
+}: {
+  info: InfoBiblioteca;
+  items: ItemBiblioteca[];
+  mostrarDivision?: boolean;
+}) {
+  const qc = useQueryClient();
+  const [viendo, setViendo] = useState<ItemBiblioteca | null>(null);
+  const [aBorrar, setABorrar] = useState<ItemBiblioteca | null>(null);
+  const [errorBorrar, setErrorBorrar] = useState<string | null>(null);
+  const nombreDivision = (clave?: string) => info.divisiones.find((d) => d.clave === clave)?.nombre;
+
+  const confirmarBorrar = async () => {
+    if (!aBorrar) return;
+    setErrorBorrar(null);
+    try {
+      await borrarDeBiblioteca(aBorrar.id);
+      qc.invalidateQueries({ queryKey: ["biblioteca"] });
+    } catch (err) {
+      setErrorBorrar(err instanceof Error ? err.message : "No se pudo borrar.");
+    }
+    setABorrar(null);
+  };
+
+  return (
+    <>
+      {errorBorrar && <p className="text-sm text-destructive">{errorBorrar}</p>}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        {items.map((a) => {
+          const Icono = iconoDe(a.mimeType);
+          const nativo = esNativoGoogle(a.mimeType);
+          const previsualizable = a.mimeType.startsWith("video/") || a.mimeType.startsWith("image/");
+          return (
+            <div key={a.id} className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
+              <button
+                type="button"
+                onClick={() => (previsualizable ? setViendo(a) : window.open(a.verEnDrive, "_blank", "noreferrer"))}
+                className="relative flex aspect-video items-center justify-center bg-bg-secondary"
+                aria-label={`Ver ${a.nombre}`}
+              >
+                {a.miniatura ? (
+                  <img
+                    src={`/api/drive-thumbnail?id=${encodeURIComponent(a.id)}&size=400`}
+                    alt=""
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <Icono className="h-8 w-8 text-muted-foreground" />
+                )}
+                {a.mimeType.startsWith("video/") && (
+                  <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                    VIDEO
+                  </span>
+                )}
+              </button>
+              <div className="flex flex-1 flex-col gap-1 p-2.5">
+                <p className="line-clamp-2 break-all text-xs font-medium text-text-primary" title={a.nombre}>
+                  {a.nombre}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {[mostrarDivision ? nombreDivision(a.division) : null, formatoTamano(a.tamano), formatoFecha(a.modificado)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                <div className="mt-auto flex items-center gap-1 pt-1">
+                  {!nativo && (
+                    <a
+                      href={urlDescarga(a)}
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-7 flex-1 px-2")}
+                      aria-label={`Descargar ${a.nombre}`}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Bajar
+                    </a>
+                  )}
+                  <a
+                    href={a.verEnDrive}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-7 px-2")}
+                    aria-label="Abrir en Drive"
+                    title="Abrir en Drive"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                  {info.puedeBorrar && (
+                    <button
+                      type="button"
+                      onClick={() => setABorrar(a)}
+                      className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-7 px-2 text-destructive")}
+                      aria-label={`Borrar ${a.nombre}`}
+                      title="Mandar a papelera"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <Dialog open={Boolean(viendo)} onOpenChange={(v) => !v && setViendo(null)}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle className="break-all pr-6 text-sm">{viendo?.nombre}</DialogTitle>
+            <DialogDescription>{formatoTamano(viendo?.tamano)}</DialogDescription>
+          </DialogHeader>
+          {viendo?.mimeType.startsWith("video/") ? (
+            <video
+              key={viendo.id}
+              src={`/api/drive-video?id=${encodeURIComponent(viendo.id)}`}
+              controls
+              autoPlay
+              playsInline
+              className="max-h-[65dvh] w-full rounded-md bg-black"
+            />
+          ) : viendo ? (
+            <img
+              src={
+                viendo.miniatura
+                  ? `/api/drive-thumbnail?id=${encodeURIComponent(viendo.id)}&size=2000`
+                  : `/api/drive-video?id=${encodeURIComponent(viendo.id)}`
+              }
+              alt={viendo.nombre}
+              className="max-h-[65dvh] w-full rounded-md object-contain"
+            />
+          ) : null}
+          {viendo && (
+            <div className="flex justify-end gap-2">
+              <a href={viendo.verEnDrive} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <ExternalLink className="h-3.5 w-3.5" /> Drive
+              </a>
+              <a href={urlDescarga(viendo)} className={buttonVariants({ size: "sm" })}>
+                <Download className="h-3.5 w-3.5" /> Descargar
+              </a>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(aBorrar)}
+        onOpenChange={(v) => !v && setABorrar(null)}
+        title={`¿Borrar "${aBorrar?.nombre}"?`}
+        description="Va a la papelera de Drive. Se puede recuperar desde Drive durante 30 días."
+        confirmLabel="Borrar"
+        destructive
+        onConfirm={confirmarBorrar}
+      />
+    </>
+  );
+}

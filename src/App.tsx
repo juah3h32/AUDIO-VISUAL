@@ -23,6 +23,7 @@ const EntregablesPage = pagina(() => import("@/pages/EntregablesPage"), "Entrega
 const MetricasPage = pagina(() => import("@/pages/MetricasPage"), "MetricasPage");
 const RendimientoPage = pagina(() => import("@/pages/RendimientoPage"), "RendimientoPage");
 const EstructuraPage = pagina(() => import("@/pages/EstructuraPage"), "EstructuraPage");
+const BibliotecaPage = pagina(() => import("@/pages/BibliotecaPage"), "BibliotecaPage");
 const ArchivosPage = pagina(() => import("@/pages/ArchivosPage"), "ArchivosPage");
 const ReportesPage = pagina(() => import("@/pages/ReportesPage"), "ReportesPage");
 const ConfiguracionPage = pagina(() => import("@/pages/ConfiguracionPage"), "ConfiguracionPage");
@@ -53,6 +54,7 @@ export default function App() {
             <Route path="/metricas" element={<RutaProtegida><MetricasPage /></RutaProtegida>} />
             <Route path="/rendimiento" element={<RutaProtegida><RendimientoPage /></RutaProtegida>} />
             <Route path="/estructura" element={<RutaProtegida><EstructuraPage /></RutaProtegida>} />
+            <Route path="/biblioteca" element={<RutaProtegida><BibliotecaPage /></RutaProtegida>} />
             <Route path="/archivos" element={<ArchivosPage />} />
             <Route path="/reportes" element={<RutaProtegida><ReportesPage /></RutaProtegida>} />
             <Route path="/configuracion" element={<RutaProtegida><ConfiguracionPage /></RutaProtegida>} />

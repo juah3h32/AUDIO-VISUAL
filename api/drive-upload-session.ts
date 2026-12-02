@@ -75,6 +75,7 @@ const EXTENSIONES_PERMITIDAS = new Set([
   "jpg", "jpeg", "png", "webp", "gif", "heic", "svg",
   "pdf", "ai", "psd", "fig", "sketch", "eps",
   "ttf", "otf", "woff", "woff2",
+  "docx", "xlsx", "pptx", "mp3", "wav",
 ]);
 
 function extensionDe(nombre: string): string {
@@ -149,7 +150,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   const extension = extensionDe(body.nombreArchivoOriginal || body.nombre);
   if (!EXTENSIONES_PERMITIDAS.has(extension)) {
-    res.status(400).json({ error: `Tipo de archivo no permitido (.${extension || "sin extension"}). Solo video, imagen, PDF o fuente.` });
+    res.status(400).json({ error: `Tipo de archivo no permitido (.${extension || "sin extension"}). Solo video, imagen, audio, PDF, Office o fuente.` });
     return;
   }
 
@@ -205,7 +206,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         : carpetaProyectoId;
     }
 
-    const sesionRes = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
+    const sesionRes = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id&supportsAllDrives=true", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=UTF-8" },
       body: JSON.stringify({ name: body.nombre, parents: [carpetaId] }),

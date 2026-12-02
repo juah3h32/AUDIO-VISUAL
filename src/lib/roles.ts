@@ -169,6 +169,7 @@ export const RUTA_ROLES: Record<string, Role[] | null> = {
   "/rendimiento": ["superadmin", "lider_audiovisual"],
   "/estructura": ["superadmin", "lider_audiovisual"],
   "/archivos": null,
+  "/biblioteca": null,
   "/reportes": ["superadmin", "lider_audiovisual"],
   "/configuracion": ["superadmin", "lider_audiovisual"],
 };

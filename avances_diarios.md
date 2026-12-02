@@ -43,3 +43,57 @@ Pendiente S3: drive-delete/drive-share/drive-upload-session aceptan cualquier fi
 Bloqueo: ninguno. Requiere OK del usuario para migrar prod.
 
 Semaforo: Verde.
+
+- 2026-11-30 DEPLOY: migracion prod OK (6 columnas, 2 invitaciones sobrantes borradas). Commit bbfd27c en juah3h32/AUDIO-VISUAL (incluye df8af9c). Vercel OK, smoke test OK. Pendiente: push a pablocorona111-crypto/AV (403 sin permiso); rotar token GitHub (pegado en chat); S3/S4.
+
+## 2026-12-01 (Mar) — auditoria UI/secciones con agentes + sprint 1 cortes movil
+
+Que hice:
+- Auditoria con 3 sub-agentes: cortes UI (52 puntos), arquitectura de secciones, salud de codigo + setup de agentes Claude. Plan de 6 sprints: S1 cortes movil, S2 slides/PDF, S3 agentes/reglas `.claude/`, S4 nuevo menu (fusionar Metricas, Archivos; mover Configuracion; bottom nav por rol), S5 bandeja "Mis pendientes" + cola "Por aprobar", S6 polling con pestaña oculta, demo fuera de prod, dividir Dashboard.
+- S1 hecho: `vh`/`h-screen` -> `dvh` en 16 archivos (Safari movil tapaba final de pagina y botones de dialogos). `SelectContent` y `DropdownMenuContent` con `max-h` = alto disponible + scroll. Tarjeta de entregable: nombre a 2 lineas, badges en fila aparte. Lista por estado sin scroll anidado en movil. Graficas del Dashboard con alto fijo en movil. Dona en %.
+
+Evidencia: `npm run lint` OK, `vite build` OK, clases nuevas presentes en CSS final. Sin prueba visual en dispositivo real.
+
+Pendiente: probar en iPhone. Revisar tokens en texto plano en `.claude/settings.local.json` raiz (reportado por agente, no verificado).
+
+% MVP: sin cambio.
+
+Bloqueo: ninguno.
+
+Semaforo: Verde.
+
+## 2026-12-02 (Mie) — sprint 2: slides y PDF sin recortes
+
+Que hice:
+- `SlideEstructura`: tarjetas flexibles (caben 5; con 6+ muestra 4 + tarjeta "+N personas"). Con 3+ metas se compactan a una linea, max 3 + "+N" en el titulo. Puesto largo en 1 linea (antes empujaba y cortaba "A cargo").
+- `SlideRendimiento`: nombre y puesto con tope de ancho (antes empujaban el % fuera), leyenda y etiquetas KPI pueden envolver.
+- `pdf.ts`: `contarRecortes` detecta contenido que no cabe antes de generar el PDF; Estructura, Reportes y Guia muestran aviso.
+- `RevisarEntregableDialog`: en movil video/imagen max 55-60dvh (antes 65-70), observaciones max-h-56, checklist y nombres a 2 lineas.
+
+Evidencia: `npm run lint` OK, `vite build` OK. Arnes temporal con Chrome headless: SlideEstructura con 1/3/4/5/7 personas = 0 recortes (antes 2-3 tarjetas cortadas). Arnes borrado.
+
+Pendiente: probar en iPhone. SlideRendimiento y Guia sin prueba visual.
+
+% MVP: sin cambio.
+
+Bloqueo: ninguno.
+
+Semaforo: Verde.
+
+## 2026-12-02 (Mie) — Biblioteca de material por division
+
+Que hice:
+- Nueva seccion `/biblioteca` (sidebar + bottom nav, visible todos los roles). 10 divisiones (01 Arpilla ... 10 Acolchado) > Videos / Fotos / Diseños / Documentos.
+- `api/biblioteca.ts`: divisiones (crea carpetas faltantes), listar carpeta con breadcrumb, buscar por nombre en toda la biblioteca, carpeta destino para subir, borrar a papelera (solo superadmin/lider). Toda carpeta validada contra raiz `BIBLIOTECA_DRIVE_FOLDER_ID`.
+- `api/_shared/driveOwner.ts` (token cuenta central). `supportsAllDrives` en video/thumbnail/upload-session. Upload acepta docx/xlsx/pptx/mp3/wav.
+- UI: grid divisiones, carpetas, tarjetas con miniatura, ver video/foto en app, bajar, abrir en Drive, subir multiple (cola global, sin hacer publico el archivo).
+
+Evidencia: `npm run lint` OK, tsc api OK, `vite build` OK. Sin prueba contra Drive real (falta carpeta raiz).
+
+Pendiente: crear carpeta raiz en Drive empresa, compartir editor con cuenta central + lector con service account, poner `BIBLIOTECA_DRIVE_FOLDER_ID` en Vercel, probar. Material viejo NO se migra (decision usuario).
+
+% MVP: sin cambio.
+
+Bloqueo: setup Drive (usuario).
+
+Semaforo: Verde.

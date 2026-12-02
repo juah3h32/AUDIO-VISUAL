@@ -125,9 +125,12 @@ export async function subirArchivoCentralizado(
     carpetaIdDestino?: string;
     fileIdExistente?: string;
     onProgress?: (porcentaje: number) => void;
+    /** false = no abrir el archivo "cualquiera con el link" (Biblioteca: se lee por la carpeta
+     * compartida con la cuenta de servicio, no hace falta hacerlo publico). Default true. */
+    compartir?: boolean;
   }
 ): Promise<ArchivoSubido> {
-  const { nombre, nombreCarpeta, subcarpeta, carpetaIdDestino, fileIdExistente, onProgress } = opciones;
+  const { nombre, nombreCarpeta, subcarpeta, carpetaIdDestino, fileIdExistente, onProgress, compartir = true } = opciones;
 
   async function abrirSesionYSubir(intentarReemplazo: boolean) {
     const sesionRes = await fetch("/api/drive-upload-session", {
@@ -170,6 +173,7 @@ export async function subirArchivoCentralizado(
     }
   }
 
+  if (!compartir) return linksDe(resultado.id, resultado.carpetaId ?? undefined);
   await compartirEnDriveCentral(resultado.id);
   if (resultado.carpetaId) {
     await compartirEnDriveCentral(resultado.carpetaId);

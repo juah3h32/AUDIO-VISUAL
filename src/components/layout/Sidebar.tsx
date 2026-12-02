@@ -16,6 +16,7 @@ import {
   TrendingUp,
   Network,
   Palette,
+  Library,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -41,6 +42,7 @@ const grupos = [
       { to: "/proyectos", label: "Proyectos", icon: FolderKanban, desc: "Trabajos en curso por etapa" },
       { to: "/equipo", label: "Equipo", icon: Users, desc: "Personas, especialidades y carga" },
       { to: "/marcas", label: "Marcas", icon: Palette, desc: "Manuales de identidad y assets de marca" },
+      { to: "/biblioteca", label: "Biblioteca", icon: Library, desc: "Material por división: ver, bajar y subir" },
       { to: "/archivos", label: "Archivos", icon: FolderOpen, desc: "Material entregado y referencias" },
     ],
   },
@@ -113,7 +115,7 @@ function ContenidoSidebar({ onNavegar }: { onNavegar?: () => void }) {
 export function Sidebar({ abierto, onCerrar }: { abierto: boolean; onCerrar: () => void }) {
   return (
     <>
-      <aside className="hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-card lg:flex">
+      <aside className="hidden h-dvh w-64 shrink-0 flex-col border-r border-border bg-card lg:flex">
         <ContenidoSidebar />
       </aside>
 

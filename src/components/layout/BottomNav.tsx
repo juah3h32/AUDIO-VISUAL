@@ -14,6 +14,7 @@ import {
   TrendingUp,
   Network,
   Palette,
+  Library,
   MoreHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,7 @@ const RUTAS_PRIORIDAD = [
   { to: "/proyectos", label: "Proyectos", icon: FolderKanban },
   { to: "/equipo", label: "Equipo", icon: Users },
   { to: "/marcas", label: "Marcas", icon: Palette },
+  { to: "/biblioteca", label: "Biblioteca", icon: Library },
   { to: "/archivos", label: "Archivos", icon: FolderOpen },
   { to: "/estructura", label: "Estructura", icon: Network },
   { to: "/rendimiento", label: "Rendimiento", icon: TrendingUp },
