@@ -144,6 +144,19 @@ function GridDivisiones({ info, onAbrir }: { info: InfoBiblioteca; onAbrir: (id:
           </span>
         </button>
       ))}
+      {info.proyectosId && (
+        <button
+          type="button"
+          onClick={() => onAbrir(info.proyectosId!)}
+          className="group flex aspect-[4/3] flex-col justify-between rounded-lg border border-dashed border-border bg-card p-4 text-left transition-colors hover:border-accent hover:bg-bg-secondary"
+        >
+          <Folder className="h-7 w-7 text-accent/60 group-hover:text-accent" />
+          <span>
+            <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Entregables</span>
+            <span className="block text-base font-bold uppercase leading-tight text-text-primary">Proyectos AV</span>
+          </span>
+        </button>
+      )}
     </div>
   );
 }

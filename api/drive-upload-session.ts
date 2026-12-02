@@ -64,6 +64,13 @@ async function verificarRolAutorizado(uid: string): Promise<void> {
 
 const CARPETA_RAIZ = "AV Control";
 
+/** Si existe, "AV Control" vive DENTRO de la carpeta de la Biblioteca (Drive empresa) — asi
+ * entregables y biblioteca quedan en un solo lugar. Sin la variable: raiz del Drive de la cuenta
+ * central (comportamiento anterior). */
+function padreRaiz(): string | null {
+  return process.env.BIBLIOTECA_DRIVE_FOLDER_ID?.trim() || null;
+}
+
 /** Solo lo que la app realmente maneja (ver RevisarEntregableDialog/NuevaMarcaDialog): video,
  * imagen, PDF del manual de marca o archivo de fuente tipografica. No es deteccion de contenido
  * real (eso exigiria leer los
@@ -92,7 +99,7 @@ async function buscarCarpeta(nombre: string, token: string, parentId: string | n
     parentId ? `'${parentId}' in parents` : "'root' in parents",
   ];
   const q = encodeURIComponent(condiciones.join(" and "));
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`, {
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error(`No se pudo buscar la carpeta "${nombre}" (${res.status}).`);
@@ -101,7 +108,7 @@ async function buscarCarpeta(nombre: string, token: string, parentId: string | n
 }
 
 async function crearCarpeta(nombre: string, token: string, parentId: string | null): Promise<string> {
-  const res = await fetch("https://www.googleapis.com/drive/v3/files?fields=id", {
+  const res = await fetch("https://www.googleapis.com/drive/v3/files?fields=id&supportsAllDrives=true", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -199,7 +206,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     let carpetaId = body.carpetaIdDestino ?? null;
     if (!carpetaId) {
-      const raizId = await obtenerOCrearCarpeta(CARPETA_RAIZ, token);
+      const raizId = await obtenerOCrearCarpeta(CARPETA_RAIZ, token, padreRaiz());
       const carpetaProyectoId = await obtenerOCrearCarpeta(body.nombreCarpeta || "Sin proyecto", token, raizId);
       carpetaId = body.subcarpeta
         ? await obtenerOCrearCarpeta(body.subcarpeta, token, carpetaProyectoId)

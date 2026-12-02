@@ -158,12 +158,10 @@ const MAX_CARPETAS = 400;
 async function arbolCarpetas(token: string): Promise<Map<string, string>> {
   if (cacheArbol && cacheArbol.vence > Date.now()) return cacheArbol.carpetas;
   const ids = await idsDivisiones(token);
-  const carpetas = new Map<string, string>();
-  let nivel: string[] = [];
-  for (const [clave, id] of Object.entries(ids)) {
-    carpetas.set(id, clave);
-    nivel.push(id);
-  }
+  const clavePorId = new Map(Object.entries(ids).map(([clave, id]) => [id, clave]));
+  // Desde la raiz: cubre divisiones y tambien "AV Control" (entregables). "" = fuera de division.
+  const carpetas = new Map<string, string>([[raizId(), ""]]);
+  let nivel: string[] = [raizId()];
   while (nivel.length && carpetas.size < MAX_CARPETAS) {
     const siguiente: string[] = [];
     for (let i = 0; i < nivel.length; i += 30) {
@@ -180,9 +178,9 @@ async function arbolCarpetas(token: string): Promise<Map<string, string>> {
         );
         for (const f of data.files ?? []) {
           if (carpetas.has(f.id)) continue;
-          const division = carpetas.get(f.parents?.[0] ?? "");
-          if (!division) continue;
-          carpetas.set(f.id, division);
+          const padre = f.parents?.[0] ?? "";
+          if (!carpetas.has(padre)) continue;
+          carpetas.set(f.id, clavePorId.get(f.id) ?? carpetas.get(padre) ?? "");
           siguiente.push(f.id);
         }
         pagina = data.nextPageToken;
@@ -230,7 +228,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (accion === "divisiones") {
         const ids = await idsDivisiones(token);
         const raiz = raizId();
+        // Solo buscar, no crear: la crea la primera subida de un entregable.
+        const proyectosId = await buscarCarpeta("AV Control", raiz, token);
         res.status(200).json({
+          proyectosId,
           raizUrl: `https://drive.google.com/drive/folders/${raiz}`,
           puedeSubir: ROLES_SUBEN.has(usuario.rol),
           puedeBorrar: ROLES_BORRAN.has(usuario.rol),
@@ -282,7 +283,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             `files?q=${q}&fields=files(${CAMPOS_ARCHIVO})&pageSize=100&${TODAS_LAS_UNIDADES}`,
             token
           );
-          for (const f of data.files ?? []) resultados.push(aSalida(f, carpetas.get(f.parents?.[0] ?? "")));
+          for (const f of data.files ?? []) resultados.push(aSalida(f, carpetas.get(f.parents?.[0] ?? "") || undefined));
         }
         res.status(200).json({ items: resultados.slice(0, 100), truncado: carpetas.size >= MAX_CARPETAS });
         return;
