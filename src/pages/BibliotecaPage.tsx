@@ -12,6 +12,7 @@ import {
   Film,
   Folder,
   Image as ImageIcon,
+  Palette,
   Search,
   Trash2,
   Upload,
@@ -314,18 +315,26 @@ function VistaCarpeta({
       </nav>
 
       {carpetas.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-          {carpetas.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => onAbrirCarpeta(c.id)}
-              className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-left text-sm hover:bg-bg-secondary"
-            >
-              <Folder className="h-4 w-4 shrink-0 text-accent" />
-              <span className="min-w-0 flex-1 truncate font-medium">{c.nombre}</span>
-            </button>
-          ))}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {carpetas.map((c) => {
+            const { numero, nombre } = separarNumero(c.nombre);
+            const Icono = iconoCarpeta(nombre);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => onAbrirCarpeta(c.id)}
+                className="group flex aspect-[4/3] flex-col justify-between rounded-lg border border-border bg-card p-4 text-left transition-colors hover:border-accent hover:bg-bg-secondary"
+              >
+                {numero ? (
+                  <span className="text-3xl font-bold leading-none text-accent/60 group-hover:text-accent">{numero}</span>
+                ) : (
+                  <Icono className="h-7 w-7 text-accent/60 group-hover:text-accent" />
+                )}
+                <span className="block break-words text-base font-bold uppercase leading-tight text-text-primary">{nombre}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -382,6 +391,22 @@ function Resultados({
       <GridArchivos info={info} items={items} mostrarDivision />
     </div>
   );
+}
+
+/** "08 AGOSTO" -> { numero: "08", nombre: "AGOSTO" } (mismo criterio que el servidor). */
+function separarNumero(texto: string): { numero: string; nombre: string } {
+  const m = texto.trim().match(/^(\d{1,3})[\s._-]+(.+)$/);
+  return m ? { numero: m[1], nombre: m[2].trim() } : { numero: "", nombre: texto.trim() };
+}
+
+/** Icono segun el nombre de la carpeta estandar (Videos, Fotos...); el resto, carpeta. */
+function iconoCarpeta(nombre: string) {
+  const n = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  if (/VIDEO|RAW \(S-LOG\)|EDITADOS/.test(n)) return Film;
+  if (/FOTO|EDITADAS/.test(n)) return ImageIcon;
+  if (/DISENO/.test(n)) return Palette;
+  if (/DOCUMENTO/.test(n)) return FileText;
+  return Folder;
 }
 
 function iconoDe(mime: string) {
