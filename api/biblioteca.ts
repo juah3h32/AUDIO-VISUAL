@@ -76,7 +76,12 @@ async function buscarCarpeta(nombre: string, parentId: string, token: string): P
   const q = encodeURIComponent(
     `name='${escaparQ(nombre)}' and mimeType='${MIME_CARPETA}' and trashed=false and '${escaparQ(parentId)}' in parents`
   );
-  const data = await driveGet<{ files?: { id: string }[] }>(`files?q=${q}&fields=files(id)&${TODAS_LAS_UNIDADES}`, token);
+  // Con nombres repetidos (ej. una carpeta movida a mano junto a otra creada por la app) gana la
+  // MAS ANTIGUA: siempre la misma, y normalmente la que ya tiene el material.
+  const data = await driveGet<{ files?: { id: string }[] }>(
+    `files?q=${q}&fields=files(id)&orderBy=createdTime&${TODAS_LAS_UNIDADES}`,
+    token
+  );
   return data.files?.[0]?.id ?? null;
 }
 

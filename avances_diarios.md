@@ -102,3 +102,4 @@ Semaforo: Verde.
 
 - Ajuste: entregables ahora suben a `<BIBLIOTECA>/AV Control/<proyecto>` (commit 54b86ca, sin deploy). Biblioteca muestra tarjeta "Proyectos AV"; busqueda cubre todo. Hallazgo: variable apuntaba a `05 PRODUCCIÓN` (no a `Biblioteca GO`), 10 divisiones vacias quedaron ahi. Pendiente usuario: cambiar variable a id de `Biblioteca GO`, borrar 10 carpetas vacias en `05 PRODUCCIÓN`, deploy.
 - Decision usuario: raiz Biblioteca = `05 PRODUCCIÓN` (usa divisiones donde ya subio a mano). Busqueda acotada a divisiones + AV Control. Seccion "Otras carpetas del equipo" para navegar el resto. `Biblioteca GO` queda sin uso.
+- Cambio de decision: raiz se queda en `Biblioteca GO`; usuario mueve sus carpetas adentro. Fix: con nombres repetidos gana la carpeta mas antigua (orderBy createdTime).
