@@ -1364,11 +1364,11 @@ export function RevisarEntregableDialog({
             // (`/preview`): ese trae su propia UI de zoom y deja franjas negras a los lados
             // cuando la captura no coincide con el ratio del visor — aqui la caja se ajusta al
             // tamaño real de la imagen en vez de forzar una proporcion fija.
-            <div className="flex max-h-[70vh] w-full items-center justify-center overflow-hidden rounded-lg bg-bg-secondary ring-1 ring-black/10 dark:ring-white/10">
+            <div className="flex max-h-[60dvh] w-full items-center justify-center overflow-hidden rounded-lg lg:max-h-[70dvh] bg-bg-secondary ring-1 ring-black/10 dark:ring-white/10">
               <img
                 src={`/api/drive-thumbnail?id=${encodeURIComponent(fileIdActual)}&size=1600`}
                 alt="Captura de la página"
-                className="max-h-[70vh] w-auto max-w-full object-contain"
+                className="max-h-[60dvh] w-auto max-w-full object-contain lg:max-h-[70dvh]"
               />
             </div>
           ) : (
@@ -1435,8 +1435,8 @@ export function RevisarEntregableDialog({
             className={cn(
               "w-full overflow-hidden rounded-lg ring-1 ring-black/10 dark:ring-white/10",
               esImagenUnica
-                ? "h-[60vh] bg-white lg:h-full lg:w-[70vw] lg:max-w-2xl"
-                : "min-h-[180px] max-h-[65vh] bg-black lg:max-h-[70vh] lg:max-w-4xl"
+                ? "h-[55dvh] bg-white lg:h-full lg:w-[70vw] lg:max-w-2xl"
+                : "min-h-[180px] max-h-[55dvh] bg-black lg:max-h-[70dvh] lg:max-w-4xl"
             )}
             style={esImagenUnica ? undefined : { aspectRatio: String(ratioVisor) }}
           >
@@ -1546,7 +1546,7 @@ export function RevisarEntregableDialog({
             : `Eliminar ${fotosParaBorrar.length} foto${fotosParaBorrar.length > 1 ? "s" : ""} marcada${fotosParaBorrar.length > 1 ? "s" : ""}`}
         </button>
       )}
-      <div className={cn(layoutLado && "lg:max-h-[68vh] lg:overflow-y-auto lg:pr-1 scrollbar-thin")}>
+      <div className={cn(layoutLado && "lg:max-h-[68dvh] lg:overflow-y-auto lg:pr-1 scrollbar-thin")}>
       {galeriaFotos.length === 0 ? (
         <p className="rounded-md border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
           Sin fotos cargadas todavia.
@@ -1963,7 +1963,7 @@ export function RevisarEntregableDialog({
         // natural, `lg:self-start`) y tiene su propio tope/scroll en vh — asi queda fija en su
         // lugar mientras la galeria (bloqueGaleriaFotos) se desplaza por su cuenta, en vez de
         // arrastrarse junto con las fotos como un solo bloque.
-        esFoto && layoutLado && "lg:self-start lg:max-h-[68vh] lg:overflow-y-auto lg:pr-1 scrollbar-thin"
+        esFoto && layoutLado && "lg:self-start lg:max-h-[68dvh] lg:overflow-y-auto lg:pr-1 scrollbar-thin"
       )}
     >
       {/* Como debe quedar este entregable (estilo/encuadre/referencias) — lo primero que ve el
@@ -2055,14 +2055,14 @@ export function RevisarEntregableDialog({
                 onClick={() => setMostrandoGuion((v) => !v)}
                 className="flex w-full items-center justify-between rounded-md border border-border bg-bg-secondary/40 p-2.5 text-left text-sm font-medium hover:bg-bg-secondary"
               >
-                <span className="truncate">{guionVinculado.titulo}</span>
+                <span className="line-clamp-2 break-words" title={guionVinculado.titulo}>{guionVinculado.titulo}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {mostrandoGuion ? "Ocultar" : "Ver"}
                 </span>
               </button>
               {mostrandoGuion && (
                 <div className="space-y-2">
-                  <div className="max-h-[40vh] overflow-y-auto rounded-md scrollbar-thin">
+                  <div className="max-h-[40dvh] overflow-y-auto rounded-md scrollbar-thin">
                     <VistaPreviaGuion guion={guionVinculado} />
                   </div>
                   <Button type="button" variant="outline" className="w-full" onClick={onCopiarGuion}>
@@ -2168,7 +2168,7 @@ export function RevisarEntregableDialog({
               </button>
               {mostrandoDialogo && (
                 <div className="space-y-2">
-                  <div className="max-h-[40vh] overflow-y-auto rounded-md border border-border p-3 scrollbar-thin">
+                  <div className="max-h-[40dvh] overflow-y-auto rounded-md border border-border p-3 scrollbar-thin">
                     <DialogoFormateado texto={entregable.dialogoTexto} />
                   </div>
                   <div className="flex gap-2">
@@ -2213,7 +2213,7 @@ export function RevisarEntregableDialog({
           </Label>
           {entregable.guionPdf ? (
             <div className="flex items-center justify-between gap-2 rounded-md bg-bg-secondary px-2.5 py-1.5 text-xs">
-              <span className="truncate">{entregable.guionPdf.nombre}</span>
+              <span className="line-clamp-2 break-all" title={entregable.guionPdf.nombre}>{entregable.guionPdf.nombre}</span>
               <div className="flex shrink-0 items-center gap-1">
                 <a
                   href={`/api/drive-video?id=${encodeURIComponent(entregable.guionPdf.fileId ?? "")}`}
@@ -2281,7 +2281,7 @@ export function RevisarEntregableDialog({
                 </p>
                 {items.map((m) => (
                   <div key={m.id} className="flex items-center justify-between gap-2 rounded-md bg-bg-secondary px-2.5 py-1.5 text-xs">
-                    <span className="truncate">{m.nombre}</span>
+                    <span className="line-clamp-2 break-words" title={m.nombre}>{m.nombre}</span>
                     <div className="flex shrink-0 items-center gap-1">
                       {m.esCarpeta ? (
                         <a
@@ -2442,7 +2442,7 @@ export function RevisarEntregableDialog({
                 disabled={actualizarChecklist.isPending}
                 className="h-4 w-4 shrink-0 rounded border-border"
               />
-              <span className={cn("flex-1 truncate", item.hecho && "text-muted-foreground line-through")}>{item.texto}</span>
+              <span className={cn("min-w-0 flex-1 break-words", item.hecho && "text-muted-foreground line-through")}>{item.texto}</span>
               {puedeAsignarEntregables(usuario) && (
                 <button
                   type="button"
@@ -2509,7 +2509,7 @@ export function RevisarEntregableDialog({
         <div
           className={cn(
             "space-y-3 overflow-y-auto rounded-md border border-border bg-bg-secondary/40 p-3 scrollbar-thin",
-            layoutLado ? "max-h-[46vh]" : "max-h-56"
+            layoutLado ? "max-h-56 lg:max-h-[46dvh]" : "max-h-56"
           )}
         >
           {comentarios.length === 0 && (
@@ -2722,7 +2722,7 @@ export function RevisarEntregableDialog({
           de pixeles adivinado para el titulo/subtitulo (eso se desajustaba si el titulo alcanzaba
           a envolver en 2 lineas en una pantalla mas angosta), el titulo/subtitulo quedan con su
           alto natural (`shrink-0`) y la fila de abajo toma `flex-1 min-h-0`: lo que sobra de
-          verdad del `max-h-[85vh]` del dialogo, en cualquier pantalla. */}
+          verdad del `max-h-[85dvh]` del dialogo, en cualquier pantalla. */}
       <DialogContent
         className={cn(
           "flex flex-col overflow-hidden",
@@ -2942,7 +2942,7 @@ export function RevisarEntregableDialog({
         <div
           className={cn(
             // Antes `lg:overflow-visible`: si el contenido de esta fila (video + observaciones)
-            // excedia el `max-h-[85vh]` del dialogo, se desbordaba silenciosamente y quedaba
+            // excedia el `max-h-[85dvh]` del dialogo, se desbordaba silenciosamente y quedaba
             // CORTADO por el `overflow-hidden` del DialogContent (sin scrollbar, sin aviso) — se
             // notaba sobre todo al agregar la version alterna (tabs Horizontal/Vertical + boton
             // "+ Agregar...") porque suman alto arriba del video. `lg:overflow-y-auto` deja que
@@ -2976,16 +2976,16 @@ export function RevisarEntregableDialog({
     <Dialog open={fotoAmpliadaIndex != null} onOpenChange={(v) => !v && setFotoAmpliadaIndex(null)}>
       <DialogContent
         overlayClassName="bg-black/90 backdrop-blur-sm"
-        className="flex max-h-[92vh] w-full max-w-[95vw] flex-col gap-0 overflow-hidden rounded-2xl border-white/10 bg-[#0B0B0C] p-0 sm:max-w-3xl [&>button]:z-20 [&>button]:rounded-full [&>button]:bg-black/50 [&>button]:p-1.5 [&>button]:text-white/90 [&>button]:backdrop-blur-sm [&>button]:hover:bg-black/70"
+        className="flex max-h-[92dvh] w-full max-w-[95vw] flex-col gap-0 overflow-hidden rounded-2xl border-white/10 bg-[#0B0B0C] p-0 sm:max-w-3xl [&>button]:z-20 [&>button]:rounded-full [&>button]:bg-black/50 [&>button]:p-1.5 [&>button]:text-white/90 [&>button]:backdrop-blur-sm [&>button]:hover:bg-black/70"
       >
         {fotoAmpliadaUrl && (
           <>
-            {/* `min-h-[40vh]`: un <img> sin ancho/alto propios todavia (bytes sin terminar de
+            {/* `min-h-[40dvh]`: un <img> sin ancho/alto propios todavia (bytes sin terminar de
                 bajar) mide ~0px — sin este piso, el dialogo abria colapsado al tamaño del panel
                 de comentarios de abajo, como si la foto nunca fuera a aparecer. El <img> real
                 queda invisible (no desmontado, para que su `onLoad` si dispare) hasta que
                 `fotoAmpliadaCargando` se apague. */}
-            <div className="relative flex w-full min-h-[40vh] shrink-0 items-center justify-center bg-black">
+            <div className="relative flex w-full min-h-[40dvh] shrink-0 items-center justify-center bg-black">
               {fotoAmpliadaFileId ? (
                 <>
                   {fotoAmpliadaCargando && (
@@ -3000,7 +3000,7 @@ export function RevisarEntregableDialog({
                     onLoad={() => setFotoAmpliadaCargando(false)}
                     onError={() => setFotoAmpliadaCargando(false)}
                     className={cn(
-                      "max-h-[58vh] w-auto max-w-full object-contain",
+                      "max-h-[58dvh] w-auto max-w-full object-contain",
                       fotoAmpliadaCargando && "invisible"
                     )}
                   />

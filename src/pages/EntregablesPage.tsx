@@ -349,7 +349,7 @@ export function EntregablesPage() {
                     {itemsDeColumna(estadoActivo).length}
                   </Badge>
                 </div>
-                <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1 scrollbar-thin">
+                <div className="space-y-5 lg:max-h-[70dvh] lg:overflow-y-auto lg:pr-1 scrollbar-thin">
                   {agruparPorSemana(itemsDeColumna(estadoActivo)).map(({ inicio, items: itemsSemana }) => (
                     <div key={inicio.getTime()}>
                       <p className="sticky top-0 z-10 bg-bg-app py-1 text-xs font-semibold text-muted-foreground">
@@ -369,8 +369,8 @@ export function EntregablesPage() {
                               llenarAlto
                               className="h-24 w-24 shrink-0 rounded-md"
                             />
-                            <div className="min-w-0 flex-1 overflow-hidden">
-                              <div className="flex items-center gap-1.5">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <Badge variant={PRIORIDAD_BADGE[e.prioridad ?? "media"]} className="shrink-0 text-[10px]">
                                   {PRIORIDAD_LABELS[e.prioridad ?? "media"]}
                                 </Badge>
@@ -379,9 +379,13 @@ export function EntregablesPage() {
                                     Demo
                                   </Badge>
                                 )}
-                                <p className="truncate font-medium text-text-primary">{e.nombre}</p>
                               </div>
-                              <p className="truncate text-xs text-muted-foreground">{proyectoDe(e.proyectoId)}</p>
+                              <p className="mt-1 line-clamp-2 break-words font-medium leading-snug text-text-primary" title={e.nombre}>
+                                {e.nombre}
+                              </p>
+                              <p className="truncate text-xs text-muted-foreground" title={proyectoDe(e.proyectoId)}>
+                                {proyectoDe(e.proyectoId)}
+                              </p>
                               {e.ultimaActividad && (
                                 <div className="mt-1 flex items-center gap-1.5 overflow-hidden">
                                   <Badge variant={ULTIMA_ACTIVIDAD_BADGE[e.ultimaActividad.tipo]} className="shrink-0 text-[10px]">

@@ -14,7 +14,7 @@ export function ProtectedRoute({
 
   if (cargando) {
     return (
-      <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">
+      <div className="flex h-dvh items-center justify-center text-sm text-muted-foreground">
         Cargando...
       </div>
     );
@@ -26,7 +26,7 @@ export function ProtectedRoute({
 
   if (rolesPermitidos && !rolesPermitidos.includes(usuario.rol)) {
     return (
-      <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">
+      <div className="flex h-dvh items-center justify-center text-sm text-muted-foreground">
         No tienes permiso para ver esta seccion.
       </div>
     );

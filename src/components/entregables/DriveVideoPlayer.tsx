@@ -69,7 +69,7 @@ export function formatoTiempo(segundos: number): string {
  */
 const ESCENARIO_BASE =
   "relative flex items-center justify-center overflow-hidden bg-black " +
-  "w-full max-h-[60vh] min-h-[180px] " +
+  "w-full max-h-[60dvh] min-h-[180px] " +
   "lg:h-full lg:w-auto lg:max-w-full lg:max-h-none lg:min-h-[160px]";
 export const DriveVideoPlayer = forwardRef<
   DriveVideoPlayerHandle,
@@ -245,7 +245,7 @@ export const DriveVideoPlayer = forwardRef<
           con el flexbox de la columna. Tope mas generoso que antes (el dialogo ya tiene sobra de
           ancho via `max-w-[95vw]`/`lg:w-fit`, nunca fue el dialogo el que limitaba el tamaño). */}
       <div
-        className="relative flex w-full min-h-[180px] max-h-[65vh] items-center justify-center overflow-hidden bg-black lg:max-h-[70vh] lg:max-w-4xl"
+        className="relative flex w-full min-h-[180px] max-h-[65dvh] items-center justify-center overflow-hidden bg-black lg:max-h-[70dvh] lg:max-w-4xl"
         style={{ aspectRatio: String(ratioCaja) }}
       >
         {(cargando || bufereando) && (

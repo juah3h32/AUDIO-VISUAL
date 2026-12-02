@@ -10,7 +10,7 @@ export function AppLayout() {
   const [menuAbierto, setMenuAbierto] = useState(false);
 
   return (
-    <div className="flex h-screen bg-bg-app">
+    <div className="flex h-dvh bg-bg-app">
       <TopLoadingBar />
       <Sidebar abierto={menuAbierto} onCerrar={() => setMenuAbierto(false)} />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">

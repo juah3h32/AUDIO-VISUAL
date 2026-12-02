@@ -22,7 +22,7 @@ import { InvitarUsuarioDialog } from "@/components/configuracion/InvitarUsuarioD
 import { DesactivarUsuarioDialog } from "@/components/configuracion/DesactivarUsuarioDialog";
 import { CodigoActivacionDialog, type DatosCodigo } from "@/components/configuracion/CodigoActivacionDialog";
 import { PASOS_GUIA, SLIDE_GUIA_H, SLIDE_GUIA_W, SlideCapsula, SlidePortada } from "@/components/configuracion/GuiaProduccionDoc";
-import { descargarNodoComoPdf } from "@/lib/pdf";
+import { avisoRecortes, descargarNodoComoPdf } from "@/lib/pdf";
 import type { GestorRequisicionesPermisos, Usuario } from "@/types";
 
 /** Vista previa a escala de UNA diapositiva (tamaño fijo) dentro de la tarjeta — mismo truco que
@@ -115,7 +115,7 @@ export function ConfiguracionPage() {
     setDescargandoIdx(idx);
     setErrorGuiaIdx(null);
     try {
-      await descargarNodoComoPdf(
+      const { recortes } = await descargarNodoComoPdf(
         nodo,
         `guia-produccion-${nombresSlides[idx]}.pdf`,
         "#FFFFFF",
@@ -124,6 +124,8 @@ export function ConfiguracionPage() {
         "landscape",
         3 // maxima calidad pedida — pixelRatio 3 en vez del 2 normal de Reportes
       );
+      const aviso = avisoRecortes(recortes);
+      if (aviso) setErrorGuiaIdx({ idx, mensaje: aviso });
     } catch (e) {
       setErrorGuiaIdx({ idx, mensaje: e instanceof Error ? e.message : "No se pudo generar el PDF." });
     } finally {

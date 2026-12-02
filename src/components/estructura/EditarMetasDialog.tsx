@@ -70,7 +70,7 @@ export function EditarMetasDialog({
           <Pencil className="h-3.5 w-3.5" /> Metas
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Metas de {nombre}</DialogTitle>
           <DialogDescription>Define de qué se encarga, cuánto debe entregar por semana y qué proyectos lleva.</DialogDescription>

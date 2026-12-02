@@ -303,9 +303,9 @@ export const SlideRendimiento = forwardRef<HTMLDivElement, { datos: DatosSlide; 
                   ) : null
                 )}
             </div>
-            <p className="mt-0.5 flex gap-3 whitespace-nowrap text-[10px]" style={{ color: C.suave }}>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-[10px] leading-tight" style={{ color: C.suave }}>
               {datos.area.segmentos.map((sg) => (
-                <span key={sg.nombre} className="flex items-center gap-1">
+                <span key={sg.nombre} className="flex items-center gap-1 whitespace-nowrap">
                   <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: sg.color }} />
                   <b>{sg.valor}</b> {sg.nombre.toLowerCase()}
                 </span>
@@ -318,7 +318,7 @@ export const SlideRendimiento = forwardRef<HTMLDivElement, { datos: DatosSlide; 
             <p className="text-2xl font-bold leading-tight" style={{ color: k.color ?? C.texto }}>
               {k.valor}
             </p>
-            <p className="whitespace-nowrap text-xs font-medium">{k.label}</p>
+            <p className="text-xs font-medium leading-tight">{k.label}</p>
             {k.detalle && (
               <p className="truncate text-[11px]" style={{ color: C.suave }}>
                 {k.detalle}
@@ -422,9 +422,9 @@ export const SlideRendimiento = forwardRef<HTMLDivElement, { datos: DatosSlide; 
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-1.5 text-xs">
-                    <b className="shrink-0">{f.nombre}</b>
+                    <b className="min-w-0 max-w-[9rem] truncate">{f.nombre}</b>
                     <span
-                      className="shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold"
+                      className="min-w-0 max-w-[8rem] truncate rounded-full px-1.5 py-px text-[10px] font-semibold"
                       style={{ backgroundColor: f.esLider ? C.marca : C.marcaSuave, color: f.esLider ? "#FFFFFF" : C.marcaTexto }}
                     >
                       {f.esLider && !/lider/i.test(f.puesto) ? `Lider · ${f.puesto}` : f.puesto}

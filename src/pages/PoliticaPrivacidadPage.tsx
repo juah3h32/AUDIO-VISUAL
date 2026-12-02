@@ -5,7 +5,7 @@ const ACTUALIZADO = "3 de noviembre de 2026";
 
 export function PoliticaPrivacidadPage() {
   return (
-    <div className="min-h-screen bg-bg-app px-4 py-10">
+    <div className="min-h-dvh bg-bg-app px-4 py-10">
       <div className="mx-auto max-w-3xl space-y-6">
         <Link to="/" className="flex items-center gap-2 text-sm font-semibold text-text-primary">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-accent-foreground">

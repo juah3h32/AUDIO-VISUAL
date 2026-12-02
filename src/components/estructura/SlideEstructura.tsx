@@ -52,7 +52,12 @@ export interface PasoFlujo {
 export const SlideEstructura = forwardRef<HTMLDivElement, { datos: DatosEstructura; oscuro?: boolean }>(
   ({ datos, oscuro = false }, ref) => {
     const C = paletaSlide(oscuro);
-    const personas = datos.personas.slice(0, 5);
+    // Caben 5 tarjetas (1224px utiles). Con 6+ se muestran 4 y una tarjeta "+N" para no
+    // desbordar el slide ni descartar gente sin aviso.
+    const MAX_TARJETAS = 5;
+    const personas =
+      datos.personas.length > MAX_TARJETAS ? datos.personas.slice(0, MAX_TARJETAS - 1) : datos.personas;
+    const restantes = datos.personas.slice(personas.length);
 
     return (
       <div
@@ -111,16 +116,21 @@ export const SlideEstructura = forwardRef<HTMLDivElement, { datos: DatosEstructu
 
         {/* Una tarjeta por persona con sus metas del mes */}
         <div
-          // Ancho fijo por tarjeta + centrado: con 4 personas llenan la fila; con 3 o menos quedan
-          // centradas en vez de estirarse a todo el ancho.
+          // Ancho flexible con tope de 295px + centrado: con 4-5 personas llenan la fila; con 3 o
+          // menos quedan centradas en vez de estirarse a todo el ancho.
           className="flex h-[268px] justify-center gap-3"
         >
           {personas.map((p) => {
             const acento = p.esLider ? C.marca : C.avatar;
+            // Alto fijo de 268px: hasta 2 metas en formato grande; con 3+ se compactan a una linea
+            // y se muestran maximo 3 + "+N" para que nada quede recortado en el PDF.
+            const compacto = p.metas.length > 2;
+            const metasVisibles = compacto ? p.metas.slice(0, 3) : p.metas;
+            const metasOcultas = p.metas.length - metasVisibles.length;
             return (
               <div
                 key={p.nombre}
-                className="flex w-[295px] shrink-0 flex-col overflow-hidden rounded-2xl"
+                className="flex min-w-0 max-w-[295px] flex-1 basis-0 flex-col overflow-hidden rounded-2xl"
                 style={{ border: `${p.esLider ? 1.5 : 1}px solid ${p.esLider ? C.marca : C.borde}` }}
               >
                 {/* Cabecera de la tarjeta */}
@@ -134,7 +144,7 @@ export const SlideEstructura = forwardRef<HTMLDivElement, { datos: DatosEstructu
                   <div className="min-w-0">
                     <p className="truncate text-[14px] font-bold leading-tight">{p.nombre}</p>
                     <span
-                      className="mt-0.5 inline-block rounded-full px-2 py-px text-[10px] font-semibold"
+                      className="mt-0.5 inline-block max-w-full truncate rounded-full px-2 py-px align-top text-[10px] font-semibold"
                       style={{ backgroundColor: p.esLider ? C.marca : C.marcaSuave, color: p.esLider ? "#FFFFFF" : C.marcaTexto }}
                     >
                       {p.esLider ? "Líder del área" : p.puesto}
@@ -148,23 +158,40 @@ export const SlideEstructura = forwardRef<HTMLDivElement, { datos: DatosEstructu
                   </p>
                   <p className="line-clamp-2 text-[11px] leading-snug">{p.responsabilidad || "—"}</p>
 
-                  <p className="mt-2 text-[9.5px] font-semibold uppercase tracking-wide" style={{ color: C.suave }}>
-                    Metas del mes
+                  <p className="mt-2 flex justify-between text-[9.5px] font-semibold uppercase tracking-wide" style={{ color: C.suave }}>
+                    <span>Metas del mes</span>
+                    {metasOcultas > 0 && (
+                      <span className="normal-case tracking-normal">
+                        +{metasOcultas} meta{metasOcultas === 1 ? "" : "s"} más
+                      </span>
+                    )}
                   </p>
-                  <div className="mt-1 space-y-1.5">
-                    {p.metas.map((m) => (
-                      <div key={m.unidad} className="flex items-center gap-2.5 rounded-xl px-2.5 py-1" style={{ backgroundColor: C.fondoSuave }}>
-                        <span className="w-10 text-center text-[23px] font-bold leading-none" style={{ color: p.esLider ? C.marca : C.texto }}>
-                          {m.mes}
-                        </span>
-                        <div className="min-w-0 leading-tight">
-                          <p className="truncate text-[11.5px] font-semibold">{m.unidad}</p>
-                          <p className="text-[9.5px]" style={{ color: C.suave }}>
-                            {m.porSemana} por semana
-                          </p>
+                  <div className={compacto ? "mt-1 space-y-1" : "mt-1 space-y-1.5"}>
+                    {metasVisibles.map((m) =>
+                      compacto ? (
+                        <div key={m.unidad} className="flex items-center gap-2 rounded-lg px-2 py-0.5" style={{ backgroundColor: C.fondoSuave }}>
+                          <span className="w-8 shrink-0 text-center text-[17px] font-bold leading-none" style={{ color: p.esLider ? C.marca : C.texto }}>
+                            {m.mes}
+                          </span>
+                          <p className="min-w-0 flex-1 truncate text-[11px] font-semibold leading-tight">{m.unidad}</p>
+                          <span className="shrink-0 text-[9px]" style={{ color: C.suave }}>
+                            {m.porSemana}/sem
+                          </span>
                         </div>
-                      </div>
-                    ))}
+                      ) : (
+                        <div key={m.unidad} className="flex items-center gap-2.5 rounded-xl px-2.5 py-1" style={{ backgroundColor: C.fondoSuave }}>
+                          <span className="w-10 shrink-0 text-center text-[23px] font-bold leading-none" style={{ color: p.esLider ? C.marca : C.texto }}>
+                            {m.mes}
+                          </span>
+                          <div className="min-w-0 leading-tight">
+                            <p className="line-clamp-2 break-words text-[11.5px] font-semibold">{m.unidad}</p>
+                            <p className="text-[9.5px]" style={{ color: C.suave }}>
+                              {m.porSemana} por semana
+                            </p>
+                          </div>
+                        </div>
+                      )
+                    )}
                     {p.metas.length === 0 && (
                       <p className="text-[10.5px]" style={{ color: C.suave }}>
                         Coordinación y revisión del equipo.
@@ -181,6 +208,20 @@ export const SlideEstructura = forwardRef<HTMLDivElement, { datos: DatosEstructu
               </div>
             );
           })}
+          {restantes.length > 0 && (
+            <div
+              className="flex w-[110px] shrink-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 text-center"
+              style={{ border: `1px dashed ${C.borde}`, backgroundColor: C.fondoSuave }}
+            >
+              <p className="text-[28px] font-bold leading-none">+{restantes.length}</p>
+              <p className="text-[10px] leading-tight" style={{ color: C.suave }}>
+                {restantes.length === 1 ? "persona más" : "personas más"}
+              </p>
+              <p className="line-clamp-4 text-[9px] leading-tight" style={{ color: C.suave }}>
+                {restantes.map((r) => r.nombre.split(" ")[0]).join(", ")}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Flujo de trabajo: de la requisicion a la entrega, con responsable y plazo por paso */}

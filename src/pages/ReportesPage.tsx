@@ -31,7 +31,7 @@ import { DemoBadge } from "@/components/DemoBadge";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { fondoSlide, SlideRendimiento, type DatosSlide } from "@/components/reportes/SlideRendimiento";
 import { VistaPreviaEscalada } from "@/components/reportes/VistaPreviaEscalada";
-import { descargarComoPdf } from "@/lib/pdf";
+import { avisoRecortes, descargarComoPdf } from "@/lib/pdf";
 
 /** Calcula todo lo que muestra el slide para un periodo (y el anterior, para comparar). */
 function useDatosReporte(periodo: PeriodoReporte, offset: number, oscuro: boolean): DatosSlide {
@@ -171,7 +171,8 @@ export function ReportesPage() {
     try {
       const inicio = rangoPeriodo(periodo, offset).inicio;
       const fecha = `${inicio.getFullYear()}-${String(inicio.getMonth() + 1).padStart(2, "0")}-${String(inicio.getDate()).padStart(2, "0")}`;
-      await descargarComoPdf(slideRef.current, `reporte-${periodo === "semana" ? "semanal" : "mensual"}-${fecha}.pdf`, fondoSlide(esOscuro));
+      const { recortes } = await descargarComoPdf(slideRef.current, `reporte-${periodo === "semana" ? "semanal" : "mensual"}-${fecha}.pdf`, fondoSlide(esOscuro));
+      setError(avisoRecortes(recortes));
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo generar el PDF.");
     } finally {

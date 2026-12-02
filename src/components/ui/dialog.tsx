@@ -39,7 +39,7 @@ export const DialogContent = forwardRef<
         onInteractOutside?.(e);
       }}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 w-[95vw] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-card p-4 shadow-card max-h-[90vh] overflow-y-auto sm:max-h-[85vh] sm:p-6",
+        "fixed left-1/2 top-1/2 z-50 w-[95vw] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-card p-4 shadow-card max-h-[90dvh] overflow-y-auto sm:max-h-[85dvh] sm:p-6",
         className
       )}
       {...props}

@@ -40,7 +40,7 @@ function Encabezado({ kicker, titulo }: { kicker: string; titulo: string }) {
           <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.2em]" style={{ color: C.suave }}>
             {kicker}
           </p>
-          <h2 className="truncate text-[28px] font-bold leading-snug tracking-tight">{titulo}</h2>
+          <h2 className="line-clamp-2 break-words text-[28px] font-bold leading-snug tracking-tight">{titulo}</h2>
         </div>
       </div>
       <p className="shrink-0 text-right text-[10px] uppercase tracking-widest" style={{ color: C.suave }}>

@@ -127,7 +127,7 @@ function DonaTipoEntregables({ datos, g }: { datos: ReturnType<typeof tipoEntreg
       <div className="h-44">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <Pie data={datos} dataKey="value" innerRadius={50} outerRadius={80} paddingAngle={2}>
+            <Pie data={datos} dataKey="value" innerRadius="55%" outerRadius="85%" paddingAngle={2}>
               {datos.map((entry) => (
                 <Cell key={entry.name} fill={entry.color} />
               ))}
@@ -545,16 +545,18 @@ export function DashboardPage() {
                 <CardHeader>
                   <TituloSeccion icon={BarChart3}>Mi producción semanal</TituloSeccion>
                 </CardHeader>
-                <CardContent className="min-h-56 flex-1">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={misProduccionSemanal}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={g.grid} vertical={false} />
-                      <XAxis dataKey="dia" tickLine={false} axisLine={false} fontSize={12} tick={g.tick} />
-                      <YAxis tickLine={false} axisLine={false} fontSize={12} tick={g.tick} />
-                      <Tooltip cursor={g.cursor} {...g.tooltip} />
-                      <Bar dataKey="entregados" name="Entregados" fill="rgb(var(--av-accent-dato))" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                <CardContent className="flex min-h-56 flex-1 flex-col">
+                  <div className="h-56 w-full lg:h-auto lg:min-h-48 lg:flex-1">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={misProduccionSemanal}>
+                        <CartesianGrid strokeDasharray="3 3" stroke={g.grid} vertical={false} />
+                        <XAxis dataKey="dia" tickLine={false} axisLine={false} fontSize={12} tick={g.tick} />
+                        <YAxis tickLine={false} axisLine={false} fontSize={12} tick={g.tick} />
+                        <Tooltip cursor={g.cursor} {...g.tooltip} />
+                        <Bar dataKey="entregados" name="Entregados" fill="rgb(var(--av-accent-dato))" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
                 </CardContent>
               </Card>
 
@@ -719,18 +721,20 @@ export function DashboardPage() {
               <CardHeader>
                 <TituloSeccion icon={BarChart3}>Producción semanal</TituloSeccion>
               </CardHeader>
-              <CardContent className="min-h-56 flex-1">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={produccionSemanal}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={g.grid} vertical={false} />
-                    <XAxis dataKey="dia" tickLine={false} axisLine={false} fontSize={12} tick={g.tick} />
-                    <YAxis tickLine={false} axisLine={false} fontSize={12} tick={g.tick} />
-                    <Tooltip cursor={g.cursor} {...g.tooltip} />
-                    <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="entregados" name="Entregados" fill="rgb(var(--av-accent-dato))" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="solicitudes" name="Solicitudes" fill={g.barraNeutra} radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+              <CardContent className="flex min-h-56 flex-1 flex-col">
+                <div className="h-56 w-full lg:h-auto lg:min-h-48 lg:flex-1">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={produccionSemanal}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={g.grid} vertical={false} />
+                      <XAxis dataKey="dia" tickLine={false} axisLine={false} fontSize={12} tick={g.tick} />
+                      <YAxis tickLine={false} axisLine={false} fontSize={12} tick={g.tick} />
+                      <Tooltip cursor={g.cursor} {...g.tooltip} />
+                      <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+                      <Bar dataKey="entregados" name="Entregados" fill="rgb(var(--av-accent-dato))" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="solicitudes" name="Solicitudes" fill={g.barraNeutra} radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </CardContent>
             </Card>
 

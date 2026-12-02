@@ -6,7 +6,7 @@ export function CargandoPagina({ pantallaCompleta = false }: { pantallaCompleta?
     <div
       className={cn(
         "flex items-center justify-center text-sm text-muted-foreground",
-        pantallaCompleta ? "h-screen" : "h-64"
+        pantallaCompleta ? "h-dvh" : "h-64"
       )}
     >
       <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />

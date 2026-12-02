@@ -68,7 +68,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen bg-bg-app">
+    <div className="flex min-h-dvh bg-bg-app">
       {/* El panel de marca es oscuro en los dos temas, asi que NO puede colgar de
           `bg-text-primary` (que en oscuro se vuelve casi blanco y se comeria su texto blanco):
           va a hex fijo. */}

@@ -10,7 +10,7 @@ export function RutaProtegida({ children }: { children: ReactNode }) {
 
   if (!puedeVerRuta(usuario, pathname)) {
     return (
-      <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">
+      <div className="flex h-dvh items-center justify-center text-sm text-muted-foreground">
         No tienes permiso para ver esta seccion.
       </div>
     );

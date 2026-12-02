@@ -56,7 +56,7 @@ export function DatePicker({
   const [posicion, setPosicion] = useState<{ top: number; left: number; arriba: boolean } | null>(null);
 
   // El calendario vive en un <div absolute> hijo del propio componente, asi que un
-  // `DialogContent` con `max-h-[85vh] overflow-y-auto` (el dialogo de "Nuevo entregable", por
+  // `DialogContent` con `max-h-[85dvh] overflow-y-auto` (el dialogo de "Nuevo entregable", por
   // ejemplo) lo recortaba cuando se abria cerca del borde inferior. Se saca con un Portal a
   // document.body y se posiciona en `fixed` a partir de la posicion real del boton — ya no
   // depende del overflow de ningun ancestro.

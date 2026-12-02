@@ -23,7 +23,7 @@ import { VistaPreviaEscalada } from "@/components/reportes/VistaPreviaEscalada";
 import { fondoSlide } from "@/components/reportes/SlideRendimiento";
 import { Button } from "@/components/ui/button";
 import { useTema } from "@/hooks/useTema";
-import { descargarComoPdf } from "@/lib/pdf";
+import { avisoRecortes, descargarComoPdf } from "@/lib/pdf";
 import type { MetaColaborador } from "@/types";
 
 function colorBarra(p: number | null) {
@@ -176,7 +176,8 @@ export function EstructuraPage() {
     setDescargando(true);
     setErrorPdf(null);
     try {
-      await descargarComoPdf(slideRef.current, `estructura-plan-de-trabajo-${new Date().toISOString().slice(0, 10)}.pdf`, fondoSlide(esOscuro));
+      const { recortes } = await descargarComoPdf(slideRef.current, `estructura-plan-de-trabajo-${new Date().toISOString().slice(0, 10)}.pdf`, fondoSlide(esOscuro));
+      setErrorPdf(avisoRecortes(recortes));
     } catch (e) {
       setErrorPdf(e instanceof Error ? e.message : "No se pudo generar el PDF.");
     } finally {
