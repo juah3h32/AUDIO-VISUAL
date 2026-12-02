@@ -32,6 +32,10 @@ import { tokenPropietarioDrive, driveGet, escaparQ, TODAS_LAS_UNIDADES } from ".
  *   Fotos/RAW|Editadas/Maquinaria|Personal|Producto|Planta
  *   Diseños/   Documentos/
  * POST {accion:"borrar", id}               -> manda a papelera (solo superadmin / lider)
+ * POST {accion:"planOrden", division}      -> propuesta para ordenar el material suelto de una
+ *       carpeta (por extension, nombre y ruta). No mueve nada. (superadmin / lider)
+ * POST {accion:"moverOrden", division, items:[{id,tipo,estado?,tema?,anio,mes}]} -> mueve esos
+ *       archivos a su destino estandar. Max 15 por llamada (tiempo de la funcion). (superadmin / lider)
  */
 
 interface Opcion {
@@ -298,6 +302,205 @@ function aSalida(f: ArchivoDrive, division?: string) {
   };
 }
 
+
+// --- Destino estandar ---------------------------------------------------------------------------
+
+interface Destino {
+  tipo?: string;
+  estado?: string;
+  tema?: string;
+  anio?: number;
+  mes?: number;
+}
+
+/** Nombres de carpeta desde la division hasta el destino, validando cada pieza. */
+function nombresDestino(d: Destino): string[] {
+  const tipo = TIPOS.find((t) => t.clave === d.tipo);
+  if (!tipo) throw new ErrorAuth(400, "Tipo no valido.");
+  const nombres = [tipo.nombre];
+  if (tipo.estados) {
+    const estado = tipo.estados.find((e) => e.clave === d.estado);
+    if (!estado) throw new ErrorAuth(400, "Elige RAW o Editado.");
+    nombres.push(estado.nombre);
+    if (d.tema) {
+      const tema = TEMAS.find((t) => t.clave === d.tema);
+      if (!tema) throw new ErrorAuth(400, "Tema no valido.");
+      nombres.push(tema.nombre);
+    }
+  }
+  if (d.anio !== undefined || d.mes !== undefined) {
+    const anio = Number(d.anio);
+    const mes = Number(d.mes);
+    const actual = new Date().getFullYear();
+    if (!Number.isInteger(anio) || anio < 2000 || anio > actual + 1 || !Number.isInteger(mes) || mes < 1 || mes > 12) {
+      throw new ErrorAuth(400, "Año o mes no valido.");
+    }
+    nombres.push(String(anio), `${String(mes).padStart(2, "0")} ${MESES[mes - 1]}`);
+  }
+  return nombres;
+}
+
+/** Recorre/crea la ruta. `cache` (padre/nombre -> id) evita repetir busquedas dentro de una llamada. */
+async function resolverDestino(divisionId: string, nombres: string[], token: string, cache = new Map<string, string>()) {
+  let actual = divisionId;
+  for (const n of nombres) {
+    const clave = `${actual}/${n}`;
+    let id = cache.get(clave);
+    if (!id) {
+      id = await obtenerOCrearCarpeta(n, actual, token);
+      cache.set(clave, id);
+    }
+    actual = id;
+  }
+  return actual;
+}
+
+// --- Ordenar material existente -----------------------------------------------------------------
+
+const LIMITE_PLAN = 1500;
+const MAX_MOVER = 15;
+const EXT_VIDEO = new Set(["mp4", "mov", "avi", "mkv", "m4v", "wmv", "webm", "mxf", "mts", "m2ts", "3gp"]);
+const EXT_VIDEO_RAW = new Set(["mxf", "mts", "m2ts"]);
+const EXT_FOTO = new Set(["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "tif", "tiff", "bmp"]);
+const EXT_FOTO_RAW = new Set(["arw", "cr2", "cr3", "nef", "dng", "raf", "orf", "rw2"]);
+const EXT_DISENO = new Set(["ai", "psd", "eps", "svg", "indd", "xd", "cdr", "fig", "sketch"]);
+/** Nombres tal cual salen de camara: C0001.MP4 (Sony), DSC_..., MVI_..., GX01..., DJI_... */
+const NOMBRE_CAMARA = /^(C\d{4}|DSC|_DSC|MVI_|IMG_\d|GH\d|GX\d|GOPR|DJI_|A\d{3}C\d{3}|MAH\d|PXL_|VID_\d)/i;
+
+interface ArchivoOrden {
+  id: string;
+  name: string;
+  mimeType: string;
+  parents?: string[];
+  createdTime?: string;
+  modifiedTime?: string;
+  imageMediaMetadata?: { time?: string };
+}
+
+function normalizar(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+}
+
+function temaDe(texto: string): string | undefined {
+  if (/MAQUINA/.test(texto)) return "maquinaria";
+  if (/PERSONAL|COLABORADOR|GENTE|EQUIPO DE TRABAJO|ENTREVISTA/.test(texto)) return "personal";
+  if (/PRODUCTO/.test(texto)) return "producto";
+  if (/PLANTA|NAVE|INSTALACION|BODEGA|ALMACEN/.test(texto)) return "planta";
+  return undefined;
+}
+
+/** Tipo / estado / tema por extension, nombre de archivo y nombres de las carpetas donde esta. */
+function clasificar(f: ArchivoOrden, carpetas: string[]): Omit<Destino, "anio" | "mes"> {
+  const ext = f.name.includes(".") ? f.name.split(".").pop()!.toLowerCase() : "";
+  const ruta = normalizar(carpetas.join(" / "));
+  const texto = `${ruta} / ${normalizar(f.name)}`;
+  const tema = temaDe(texto);
+  const pistaEditado = /EDITAD|EDICION|FINAL|EXPORT|MASTER|ENTREGA/.test(texto);
+  const pistaRaw = /\bRAW\b|S-?LOG|BRUTO|CRUDO|ORIGINAL/.test(texto);
+
+  const esVideo = EXT_VIDEO.has(ext) || f.mimeType.startsWith("video/");
+  const esFoto = EXT_FOTO.has(ext) || EXT_FOTO_RAW.has(ext) || (f.mimeType.startsWith("image/") && !EXT_DISENO.has(ext));
+  if (esVideo || esFoto) {
+    const rawFijo = EXT_VIDEO_RAW.has(ext) || EXT_FOTO_RAW.has(ext);
+    const estado = rawFijo || (!pistaEditado && (pistaRaw || NOMBRE_CAMARA.test(f.name))) ? "raw" : "editado";
+    return { tipo: esVideo ? "videos" : "fotos", estado, tema };
+  }
+  if (EXT_DISENO.has(ext)) return { tipo: "disenos" };
+  return { tipo: "documentos" };
+}
+
+/** Fecha de grabacion aproximada: EXIF de la foto si Drive lo leyo; si no, la mas vieja entre
+ * creado y modificado (la subida web de Drive conserva la fecha del archivo original). */
+function fechaDe(f: ArchivoOrden): { anio: number; mes: number } {
+  const exif = f.imageMediaMetadata?.time?.match(/^(\d{4}):(\d{2}):\d{2}/);
+  const anioActual = new Date().getFullYear();
+  if (exif) {
+    const anio = Number(exif[1]);
+    const mes = Number(exif[2]);
+    if (anio >= 2000 && anio <= anioActual && mes >= 1 && mes <= 12) return { anio, mes };
+  }
+  const fechas = [f.createdTime, f.modifiedTime]
+    .map((x) => (x ? Date.parse(x) : NaN))
+    .filter((x) => Number.isFinite(x) && new Date(x).getFullYear() >= 2000);
+  const d = new Date(fechas.length ? Math.min(...fechas) : Date.now());
+  return { anio: d.getFullYear(), mes: d.getMonth() + 1 };
+}
+
+interface Propuesta extends Destino {
+  id: string;
+  nombre: string;
+  desde: string;
+  hacia: string;
+}
+
+/** Recorre la division (BFS) y propone destino para cada archivo que NO este ya dentro de
+ * Videos/Fotos/Diseños/Documentos. Esas carpetas estandar ni se recorren. */
+async function planOrden(divisionId: string, token: string): Promise<{ items: Propuesta[]; truncado: boolean }> {
+  const estandar = new Set(TIPOS.map((t) => t.nombre));
+  const rutas = new Map<string, string[]>([[divisionId, []]]);
+  let nivel = [divisionId];
+  const items: Propuesta[] = [];
+  let truncado = false;
+  const campos = "nextPageToken,files(id,name,mimeType,parents,createdTime,modifiedTime,imageMediaMetadata(time))";
+
+  while (nivel.length && !truncado) {
+    const lotes: string[][] = [];
+    for (let i = 0; i < nivel.length; i += LOTE_PADRES) lotes.push(nivel.slice(i, i + LOTE_PADRES));
+    const siguiente: string[] = [];
+    for (let i = 0; i < lotes.length; i += CONSULTAS_PARALELAS) {
+      const resultados = await Promise.all(
+        lotes.slice(i, i + CONSULTAS_PARALELAS).map(async (lote) => {
+          const cond = lote.map((p) => `'${escaparQ(p)}' in parents`).join(" or ");
+          const salida: ArchivoOrden[] = [];
+          let pagina: string | undefined;
+          do {
+            const q = encodeURIComponent(`trashed=false and (${cond})`);
+            const data = await driveGet<{ files?: ArchivoOrden[]; nextPageToken?: string }>(
+              `files?q=${q}&fields=${campos}&pageSize=1000&${TODAS_LAS_UNIDADES}${
+                pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ""
+              }`,
+              token
+            );
+            salida.push(...(data.files ?? []));
+            pagina = data.nextPageToken;
+          } while (pagina);
+          return salida;
+        })
+      );
+      for (const f of resultados.flat()) {
+        const padre = f.parents?.[0] ?? "";
+        const rutaPadre = rutas.get(padre);
+        if (!rutaPadre) continue;
+        if (f.mimeType === MIME_CARPETA) {
+          if (padre === divisionId && estandar.has(f.name)) continue;
+          rutas.set(f.id, [...rutaPadre, f.name]);
+          siguiente.push(f.id);
+          continue;
+        }
+        if (f.mimeType.startsWith("application/vnd.google-apps.") && f.mimeType !== "application/vnd.google-apps.document"
+          && f.mimeType !== "application/vnd.google-apps.spreadsheet" && f.mimeType !== "application/vnd.google-apps.presentation") {
+          continue; // accesos directos, formularios, etc.: se quedan donde estan
+        }
+        if (items.length >= LIMITE_PLAN) {
+          truncado = true;
+          break;
+        }
+        const destino = { ...clasificar(f, rutaPadre), ...fechaDe(f) };
+        items.push({
+          id: f.id,
+          nombre: f.name,
+          desde: rutaPadre.join(" / ") || "(suelto)",
+          hacia: nombresDestino(destino).join(" / "),
+          ...destino,
+        });
+      }
+      if (truncado) break;
+    }
+    nivel = siguiente;
+  }
+  return { items, truncado };
+}
+
 // --- Handler ----------------------------------------------------------------------------------
 
 function exigirRol(u: UsuarioFila, roles: Set<string>, mensaje: string) {
@@ -406,37 +609,66 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         anio?: number;
         mes?: number;
         id?: string;
+        items?: ({ id?: string } & Destino)[];
       }>(req);
 
       if (body.accion === "carpetaTipo") {
         exigirRol(usuario, ROLES_SUBEN, "Tu rol no puede subir material a la Biblioteca.");
         cacheRaiz = null;
         const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
-        const tipo = TIPOS.find((t) => t.clave === body.tipo);
-        if (!division || !tipo) throw new ErrorAuth(400, "Carpeta o tipo no valido.");
-        let carpetaId = await obtenerOCrearCarpeta(tipo.nombre, division.id, token);
-        if (tipo.estados) {
-          const estado = tipo.estados.find((e) => e.clave === body.estado);
-          if (!estado) throw new ErrorAuth(400, "Elige RAW o Editado.");
-          carpetaId = await obtenerOCrearCarpeta(estado.nombre, carpetaId, token);
-          if (body.tema) {
-            const tema = TEMAS.find((t) => t.clave === body.tema);
-            if (!tema) throw new ErrorAuth(400, "Tema no valido.");
-            carpetaId = await obtenerOCrearCarpeta(tema.nombre, carpetaId, token);
-          }
-        }
-        if (body.anio !== undefined || body.mes !== undefined) {
-          const anio = Number(body.anio);
-          const mes = Number(body.mes);
-          const actual = new Date().getFullYear();
-          if (!Number.isInteger(anio) || anio < 2000 || anio > actual + 1 || !Number.isInteger(mes) || mes < 1 || mes > 12) {
-            throw new ErrorAuth(400, "Año o mes no valido.");
-          }
-          carpetaId = await obtenerOCrearCarpeta(String(anio), carpetaId, token);
-          carpetaId = await obtenerOCrearCarpeta(`${String(mes).padStart(2, "0")} ${MESES[mes - 1]}`, carpetaId, token);
-        }
+        if (!division) throw new ErrorAuth(400, "Carpeta no valida.");
+        const carpetaId = await resolverDestino(division.id, nombresDestino(body), token);
         cacheArbol = null;
         res.status(200).json({ carpetaId });
+        return;
+      }
+
+      if (body.accion === "planOrden") {
+        exigirRol(usuario, ROLES_BORRAN, "Solo superadmin o lider audiovisual pueden ordenar.");
+        cacheRaiz = null;
+        const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
+        if (!division || division.nombre === CARPETA_PROYECTOS) throw new ErrorAuth(400, "Carpeta no valida.");
+        res.status(200).json(await planOrden(division.id, token));
+        return;
+      }
+
+      if (body.accion === "moverOrden") {
+        exigirRol(usuario, ROLES_BORRAN, "Solo superadmin o lider audiovisual pueden ordenar.");
+        const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
+        if (!division || division.nombre === CARPETA_PROYECTOS) throw new ErrorAuth(400, "Carpeta no valida.");
+        const items = Array.isArray(body.items) ? body.items.slice(0, MAX_MOVER) : [];
+        const cache = new Map<string, string>();
+        const resultados: { id: string; ok: boolean; error?: string }[] = [];
+        for (const it of items) {
+          try {
+            if (typeof it?.id !== "string" || !it.id) throw new Error("id no valido");
+            const nombres = nombresDestino(it);
+            const meta = await driveGet<{ parents?: string[]; mimeType: string }>(
+              `files/${encodeURIComponent(it.id)}?fields=parents,mimeType&supportsAllDrives=true`,
+              token
+            );
+            if (meta.mimeType === MIME_CARPETA) throw new Error("es carpeta");
+            const padre = meta.parents?.[0];
+            if (!padre) throw new Error("sin carpeta");
+            const ruta = await rutaDentroDeRaiz(padre, token).catch(() => null);
+            if (ruta?.[1]?.id !== division.id) throw new Error("no pertenece a esta carpeta");
+            const destino = await resolverDestino(division.id, nombres, token, cache);
+            if (destino !== padre) {
+              const r = await fetch(
+                `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(it.id)}?addParents=${encodeURIComponent(
+                  destino
+                )}&removeParents=${encodeURIComponent(padre)}&supportsAllDrives=true&fields=id`,
+                { method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" }
+              );
+              if (!r.ok) throw new Error(r.status === 403 ? "Drive no dio permiso de mover" : `Drive respondio ${r.status}`);
+            }
+            resultados.push({ id: it.id, ok: true });
+          } catch (err) {
+            resultados.push({ id: String(it?.id ?? ""), ok: false, error: err instanceof Error ? err.message : "error" });
+          }
+        }
+        cacheArbol = null;
+        res.status(200).json({ resultados });
         return;
       }
 

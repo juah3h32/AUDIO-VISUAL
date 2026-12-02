@@ -82,6 +82,34 @@ export function crearEstructuraEn(division: string): Promise<void> {
   return apiFetch("/api/biblioteca", { method: "POST", body: JSON.stringify({ accion: "crearEstructura", division }) });
 }
 
+export interface DestinoOrden {
+  tipo: string;
+  estado?: string;
+  tema?: string;
+  anio: number;
+  mes: number;
+}
+
+/** Propuesta del servidor para un archivo suelto: de donde sale y a donde iria. */
+export interface PropuestaOrden extends DestinoOrden {
+  id: string;
+  nombre: string;
+  desde: string;
+  hacia: string;
+}
+
+export function planOrden(division: string): Promise<{ items: PropuestaOrden[]; truncado: boolean }> {
+  return apiFetch("/api/biblioteca", { method: "POST", body: JSON.stringify({ accion: "planOrden", division }) });
+}
+
+/** Max 15 por llamada (ver api/biblioteca.ts). */
+export function moverOrden(
+  division: string,
+  items: (DestinoOrden & { id: string })[]
+): Promise<{ resultados: { id: string; ok: boolean; error?: string }[] }> {
+  return apiFetch("/api/biblioteca", { method: "POST", body: JSON.stringify({ accion: "moverOrden", division, items }) });
+}
+
 export function borrarDeBiblioteca(id: string): Promise<void> {
   return apiFetch("/api/biblioteca", { method: "POST", body: JSON.stringify({ accion: "borrar", id }) });
 }

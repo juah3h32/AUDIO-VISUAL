@@ -8,7 +8,7 @@
   ],
   "functions": {
     "api/drive-video.ts": { "maxDuration": 60 },
-    "api/biblioteca.ts": { "maxDuration": 30 }
+    "api/biblioteca.ts": { "maxDuration": 60 }
   },
   "headers": [
     {

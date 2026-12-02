@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   FolderTree,
+  Wand2,
   File as FileIcon,
   FileText,
   Film,
@@ -24,6 +25,7 @@ import { ErrorState } from "@/components/ui/error-state";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { SubirMaterialDialog } from "@/components/biblioteca/SubirMaterialDialog";
+import { OrdenarDialog } from "@/components/biblioteca/OrdenarDialog";
 import { formatoFecha, formatoTamano } from "@/components/biblioteca/formato";
 import { cn } from "@/lib/utils";
 import {
@@ -247,6 +249,7 @@ function VistaCarpeta({
   carpetaId: string;
   onAbrirCarpeta: (id: string | null) => void;
 }) {
+  const [ordenarAbierto, setOrdenarAbierto] = useState(false);
   const consulta = useInfiniteQuery({
     queryKey: ["biblioteca", "carpeta", carpetaId],
     queryFn: ({ pageParam }) => listarCarpeta(carpetaId, pageParam || undefined),
@@ -268,9 +271,26 @@ function VistaCarpeta({
   const items = consulta.data.pages.flatMap((p) => p.items);
   const carpetas = items.filter((i) => i.esCarpeta);
   const archivos = items.filter((i) => !i.esCarpeta);
+  // Solo en una division (primer nivel) y nunca en "AV Control" (entregables con su propio orden).
+  const esDivision = ruta.length === 2 && info.divisiones.some((d) => d.carpetaId === carpetaId);
 
   return (
     <div className="space-y-4">
+      {esDivision && info.puedeBorrar && (
+        <>
+          <div className="flex justify-end">
+            <Button size="sm" variant="outline" onClick={() => setOrdenarAbierto(true)}>
+              <Wand2 className="h-3.5 w-3.5" /> Ordenar esta carpeta
+            </Button>
+          </div>
+          <OrdenarDialog
+            divisionId={carpetaId}
+            divisionNombre={ruta[1].nombre}
+            open={ordenarAbierto}
+            onOpenChange={setOrdenarAbierto}
+          />
+        </>
+      )}
       <nav className="flex flex-wrap items-center gap-1 text-sm">
         {ruta.map((r, i) => {
           const ultimo = i === ruta.length - 1;
