@@ -158,10 +158,13 @@ const MAX_CARPETAS = 400;
 async function arbolCarpetas(token: string): Promise<Map<string, string>> {
   if (cacheArbol && cacheArbol.vence > Date.now()) return cacheArbol.carpetas;
   const ids = await idsDivisiones(token);
-  const clavePorId = new Map(Object.entries(ids).map(([clave, id]) => [id, clave]));
-  // Desde la raiz: cubre divisiones y tambien "AV Control" (entregables). "" = fuera de division.
-  const carpetas = new Map<string, string>([[raizId(), ""]]);
-  let nivel: string[] = [raizId()];
+  // Solo divisiones + "AV Control" (entregables), NO toda la raiz: la raiz puede ser una carpeta
+  // grande del equipo (ej. "05 PRODUCCIÓN") con cientos de subcarpetas ajenas a la biblioteca.
+  // "" = fuera de division.
+  const carpetas = new Map<string, string>(Object.entries(ids).map(([clave, id]) => [id, clave]));
+  const proyectos = await buscarCarpeta("AV Control", raizId(), token);
+  if (proyectos) carpetas.set(proyectos, "");
+  let nivel: string[] = [...carpetas.keys()];
   while (nivel.length && carpetas.size < MAX_CARPETAS) {
     const siguiente: string[] = [];
     for (let i = 0; i < nivel.length; i += 30) {
@@ -180,7 +183,7 @@ async function arbolCarpetas(token: string): Promise<Map<string, string>> {
           if (carpetas.has(f.id)) continue;
           const padre = f.parents?.[0] ?? "";
           if (!carpetas.has(padre)) continue;
-          carpetas.set(f.id, clavePorId.get(f.id) ?? carpetas.get(padre) ?? "");
+          carpetas.set(f.id, carpetas.get(padre) ?? "");
           siguiente.push(f.id);
         }
         pagina = data.nextPageToken;
@@ -232,6 +235,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const proyectosId = await buscarCarpeta("AV Control", raiz, token);
         res.status(200).json({
           proyectosId,
+          raizId: raiz,
           raizUrl: `https://drive.google.com/drive/folders/${raiz}`,
           puedeSubir: ROLES_SUBEN.has(usuario.rol),
           puedeBorrar: ROLES_BORRAN.has(usuario.rol),

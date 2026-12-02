@@ -129,6 +129,7 @@ export function BibliotecaPage() {
 
 function GridDivisiones({ info, onAbrir }: { info: InfoBiblioteca; onAbrir: (id: string) => void }) {
   return (
+    <div className="space-y-6">
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       {info.divisiones.map((d) => (
         <button
@@ -158,6 +159,44 @@ function GridDivisiones({ info, onAbrir }: { info: InfoBiblioteca; onAbrir: (id:
         </button>
       )}
     </div>
+    <OtrasCarpetas info={info} onAbrir={onAbrir} />
+    </div>
+  );
+}
+
+/** Resto de carpetas de la raiz (material que el equipo ya tenia, ej. "00 MATERIAL GO") — para
+ * navegarlo desde la app sin entrar a Drive. No entra en la busqueda (puede ser enorme). */
+function OtrasCarpetas({ info, onAbrir }: { info: InfoBiblioteca; onAbrir: (id: string) => void }) {
+  const consulta = useQuery({
+    queryKey: ["biblioteca", "carpeta-raiz", info.raizId],
+    queryFn: () => listarCarpeta(info.raizId),
+    staleTime: 5 * 60 * 1000,
+  });
+  const propias = new Set([...info.divisiones.map((d) => d.carpetaId), info.proyectosId]);
+  const otras = (consulta.data?.items ?? []).filter((i) => i.esCarpeta && !propias.has(i.id));
+  if (!otras.length) return null;
+  return (
+    <section className="space-y-2">
+      <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Otras carpetas del equipo</h2>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        {otras.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => onAbrir(c.id)}
+            className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-left text-sm hover:bg-bg-secondary"
+          >
+            <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate font-medium">{c.nombre}</span>
+          </button>
+        ))}
+      </div>
+      {consulta.data?.siguientePagina && (
+        <a href={info.raizUrl} target="_blank" rel="noreferrer" className="text-xs underline text-muted-foreground">
+          Ver todas en Drive
+        </a>
+      )}
+    </section>
   );
 }
 

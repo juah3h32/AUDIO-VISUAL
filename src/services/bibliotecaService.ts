@@ -18,6 +18,7 @@ export interface InfoBiblioteca {
   raizUrl: string;
   /** Carpeta "AV Control" (entregables de proyectos) dentro de la biblioteca, si ya existe. */
   proyectosId: string | null;
+  raizId: string;
   puedeSubir: boolean;
   puedeBorrar: boolean;
   tipos: TipoBiblioteca[];
