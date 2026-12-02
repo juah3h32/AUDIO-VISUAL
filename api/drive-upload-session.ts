@@ -86,6 +86,14 @@ const EXTENSIONES_PERMITIDAS = new Set([
   "mxf", "mts", "arw", "cr2", "cr3", "nef", "dng", "raf", "orf", "tif", "tiff",
 ]);
 
+function fechaValida(iso: string | undefined): { modifiedTime?: string } {
+  if (!iso) return {};
+  const t = Date.parse(iso);
+  // Rango sano: ni antes de 2000 ni en el futuro (relojes de camara mal puestos).
+  if (Number.isNaN(t) || t < Date.UTC(2000, 0, 1) || t > Date.now() + 24 * 3600 * 1000) return {};
+  return { modifiedTime: new Date(t).toISOString() };
+}
+
 function extensionDe(nombre: string): string {
   const punto = nombre.lastIndexOf(".");
   return punto >= 0 ? nombre.slice(punto + 1).toLowerCase() : "";
@@ -147,6 +155,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const body = req.body as {
     nombre?: string;
     nombreArchivoOriginal?: string;
+    /** ISO. Fecha real del archivo (grabacion) — se guarda como modifiedTime en Drive para que la
+     * Biblioteca distinga material viejo de nuevo aunque se suba hoy. */
+    fechaArchivo?: string;
     nombreCarpeta?: string;
     subcarpeta?: string;
     carpetaIdDestino?: string;
@@ -217,7 +228,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const sesionRes = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id&supportsAllDrives=true", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=UTF-8" },
-      body: JSON.stringify({ name: body.nombre, parents: [carpetaId] }),
+      body: JSON.stringify({ name: body.nombre, parents: [carpetaId], ...fechaValida(body.fechaArchivo) }),
     });
     if (!sesionRes.ok) {
       res.status(sesionRes.status).json({ error: "No se pudo abrir la sesion de subida." });

@@ -371,6 +371,17 @@ function iconoDe(mime: string) {
   return FileIcon;
 }
 
+const DIA = 24 * 60 * 60 * 1000;
+
+/** Fecha del material en Drive (modifiedTime; al subir desde la app = fecha de grabacion). */
+function antiguedad(iso: string | null): { texto: string; clase: string } | null {
+  if (!iso) return null;
+  const dias = (Date.now() - new Date(iso).getTime()) / DIA;
+  if (dias <= 60) return { texto: "Nuevo", clase: "bg-emerald-600 text-white" };
+  if (dias >= 365) return { texto: `${Math.floor(dias / 365)}+ año${dias >= 730 ? "s" : ""}`, clase: "bg-black/60 text-white" };
+  return null;
+}
+
 function GridArchivos({
   info,
   items,
@@ -424,6 +435,14 @@ function GridArchivos({
                 ) : (
                   <Icono className="h-8 w-8 text-muted-foreground" />
                 )}
+                {(() => {
+                  const edad = antiguedad(a.modificado);
+                  return edad ? (
+                    <span className={cn("absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[10px] font-medium", edad.clase)}>
+                      {edad.texto}
+                    </span>
+                  ) : null;
+                })()}
                 {a.mimeType.startsWith("video/") && (
                   <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">
                     VIDEO

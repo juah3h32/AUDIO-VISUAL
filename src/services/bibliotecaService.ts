@@ -68,6 +68,8 @@ export async function carpetaDestino(destino: {
   tipo: string;
   estado?: string;
   tema?: string;
+  anio?: number;
+  mes?: number;
 }): Promise<string> {
   const r = await apiFetch<{ carpetaId: string }>("/api/biblioteca", {
     method: "POST",

@@ -128,9 +128,11 @@ export async function subirArchivoCentralizado(
     /** false = no abrir el archivo "cualquiera con el link" (Biblioteca: se lee por la carpeta
      * compartida con la cuenta de servicio, no hace falta hacerlo publico). Default true. */
     compartir?: boolean;
+    /** Fecha real del material (grabacion) — Drive la guarda como modifiedTime. */
+    fecha?: Date;
   }
 ): Promise<ArchivoSubido> {
-  const { nombre, nombreCarpeta, subcarpeta, carpetaIdDestino, fileIdExistente, onProgress, compartir = true } = opciones;
+  const { nombre, nombreCarpeta, subcarpeta, carpetaIdDestino, fileIdExistente, onProgress, compartir = true, fecha } = opciones;
 
   async function abrirSesionYSubir(intentarReemplazo: boolean) {
     const sesionRes = await fetch("/api/drive-upload-session", {
@@ -143,6 +145,7 @@ export async function subirArchivoCentralizado(
         // trae la extension real del archivo — el backend valida el TIPO contra esta, el nombre
         // de archivo original tal cual lo eligio el usuario (ej. "video-final.mp4").
         nombreArchivoOriginal: file.name,
+        fechaArchivo: fecha ? fecha.toISOString() : undefined,
         nombreCarpeta,
         subcarpeta,
         carpetaIdDestino,

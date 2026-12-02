@@ -9,6 +9,25 @@ import { useUploadQueue } from "@/context/UploadQueueContext";
 import { subirArchivoCentralizado } from "@/services/driveService";
 import { carpetaDestino, tipoSugerido, type InfoBiblioteca } from "@/services/bibliotecaService";
 import { formatoTamano } from "@/components/biblioteca/formato";
+import { Input } from "@/components/ui/input";
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** "YYYY-MM" de la fecha del archivo (lastModified: la camara/disco la conserva al copiar). */
+function mesDeArchivo(f: File): string {
+  const d = new Date(f.lastModified || Date.now());
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function etiquetaMes(ym: string): string {
+  const [a, m] = ym.split("-");
+  return `${MESES_CORTOS[Number(m) - 1]} ${a}`;
+}
+
+function mesActual(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
 
 /**
  * Sube uno o varios archivos a <division>/<tipo> de la Biblioteca. La subida corre en la cola
@@ -33,6 +52,9 @@ export function SubirMaterialDialog({
   const [tipo, setTipo] = useState("");
   const [estado, setEstado] = useState("");
   const [tema, setTema] = useState("ninguno");
+  /** "archivo" = cada archivo va a su propio año/mes; "manual" = todos al mes elegido. */
+  const [modoFecha, setModoFecha] = useState<"archivo" | "manual">("archivo");
+  const [mesManual, setMesManual] = useState(mesActual());
   const [error, setError] = useState<string | null>(null);
   const [preparando, setPreparando] = useState(false);
 
@@ -43,6 +65,8 @@ export function SubirMaterialDialog({
       setTipo("");
       setEstado("");
       setTema("ninguno");
+      setModoFecha("archivo");
+      setMesManual(mesActual());
       setError(null);
     }
   }, [open, divisionInicial]);
@@ -60,19 +84,36 @@ export function SubirMaterialDialog({
 
   const tipoActual = info.tipos.find((t) => t.clave === tipo);
   const pideEstado = Boolean(tipoActual?.estados);
-  const listo = archivos.length > 0 && Boolean(division) && Boolean(tipo) && (!pideEstado || Boolean(estado));
+  const mesDe = (f: File) => (modoFecha === "manual" ? mesManual : mesDeArchivo(f));
+  const mesManualValido = /^\d{4}-\d{2}$/.test(mesManual) && mesManual <= mesActual() && mesManual >= "2000-01";
+  const listo =
+    archivos.length > 0 &&
+    Boolean(division) &&
+    Boolean(tipo) &&
+    (!pideEstado || Boolean(estado)) &&
+    (modoFecha === "archivo" || mesManualValido);
 
   const subir = async () => {
     if (!listo) return;
     setError(null);
     setPreparando(true);
-    let carpetaId: string;
+    // Una carpeta destino por cada año/mes distinto (en serie: dos llamadas a la vez sobre la
+    // misma carpeta padre podrian crear "2026" duplicada).
+    const destinos = new Map<string, string>();
     try {
-      carpetaId = await carpetaDestino({
-        division,
-        tipo,
-        ...(pideEstado ? { estado, tema: tema === "ninguno" ? undefined : tema } : {}),
-      });
+      for (const ym of new Set(archivos.map(mesDe))) {
+        const [anio, mes] = ym.split("-").map(Number);
+        destinos.set(
+          ym,
+          await carpetaDestino({
+            division,
+            tipo,
+            ...(pideEstado ? { estado, tema: tema === "ninguno" ? undefined : tema } : {}),
+            anio,
+            mes,
+          })
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo preparar la carpeta en Drive.");
       setPreparando(false);
@@ -84,12 +125,16 @@ export function SubirMaterialDialog({
     // En serie: varios videos grandes en paralelo saturan la conexion y ninguno avanza.
     for (const file of archivos) {
       const tarea = cola.iniciarTarea(file.name);
+      const ym = mesDe(file);
+      const [anio, mes] = ym.split("-").map(Number);
       try {
         await subirArchivoCentralizado(file, {
           nombre: file.name,
           nombreCarpeta: "Biblioteca",
-          carpetaIdDestino: carpetaId,
+          carpetaIdDestino: destinos.get(ym),
           compartir: false,
+          // Modo archivo: su fecha real. Modo manual: dia 15 del mes elegido (no se sabe el dia).
+          fecha: modoFecha === "archivo" && file.lastModified ? new Date(file.lastModified) : new Date(anio, mes - 1, 15, 12),
           onProgress: (p) => cola.actualizarProgreso(tarea, p),
         });
         cola.marcarLista(tarea);
@@ -184,6 +229,34 @@ export function SubirMaterialDialog({
             </div>
           )}
 
+          <div className="space-y-1.5">
+            <Label>Fecha del material (año / mes)</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={modoFecha} onValueChange={(v) => setModoFecha(v as "archivo" | "manual")}>
+                <SelectTrigger className="w-auto min-w-[200px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="archivo">Según cada archivo (grabación)</SelectItem>
+                  <SelectItem value="manual">Elegir mes para todos</SelectItem>
+                </SelectContent>
+              </Select>
+              {modoFecha === "manual" && (
+                <Input
+                  type="month"
+                  value={mesManual}
+                  max={mesActual()}
+                  min="2000-01"
+                  onChange={(e) => setMesManual(e.target.value)}
+                  className="w-auto"
+                />
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Se guarda en .../año/mes. Si la fecha de un archivo sale mal (ej. se copió de otro lado), usa “Elegir mes”.
+            </p>
+          </div>
+
           <input
             ref={inputRef}
             type="file"
@@ -213,6 +286,7 @@ export function SubirMaterialDialog({
               {archivos.map((f, i) => (
                 <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                  <span className="shrink-0 text-muted-foreground">{etiquetaMes(mesDe(f))}</span>
                   <span className="shrink-0 text-muted-foreground">{formatoTamano(f.size)}</span>
                   <button
                     type="button"

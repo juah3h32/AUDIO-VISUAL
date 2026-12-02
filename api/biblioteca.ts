@@ -23,7 +23,8 @@ import { tokenPropietarioDrive, driveGet, escaparQ, TODAS_LAS_UNIDADES } from ".
  * GET  ?accion=divisiones                  -> carpetas de primer nivel + tipos
  * GET  ?accion=listar&carpeta=ID[&pagina=] -> contenido de una carpeta + ruta (breadcrumb)
  * GET  ?accion=buscar&q=texto              -> archivos por nombre en toda la biblioteca
- * POST {accion:"carpetaTipo", division, tipo, estado?, tema?} -> id de carpeta destino para subir
+ * POST {accion:"carpetaTipo", division, tipo, estado?, tema?, anio?, mes?} -> id de carpeta destino
+ *       (con anio+mes agrega .../2026/08 AGOSTO al final: fecha de GRABACION, no de subida)
  * POST {accion:"crearEstructura", division} -> crea el arbol estandar en esa carpeta (superadmin / lider)
  *
  * Estructura estandar dentro de cada division:
@@ -65,6 +66,8 @@ const TIPOS: (Opcion & { estados?: Opcion[] })[] = [
   { clave: "disenos", nombre: "Diseños" },
   { clave: "documentos", nombre: "Documentos" },
 ];
+
+const MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
 
 const ROLES_SUBEN = new Set(["superadmin", "lider_audiovisual", "colaborador_audiovisual"]);
 const ROLES_BORRAN = new Set(["superadmin", "lider_audiovisual"]);
@@ -400,6 +403,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tipo?: string;
         estado?: string;
         tema?: string;
+        anio?: number;
+        mes?: number;
         id?: string;
       }>(req);
 
@@ -419,6 +424,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!tema) throw new ErrorAuth(400, "Tema no valido.");
             carpetaId = await obtenerOCrearCarpeta(tema.nombre, carpetaId, token);
           }
+        }
+        if (body.anio !== undefined || body.mes !== undefined) {
+          const anio = Number(body.anio);
+          const mes = Number(body.mes);
+          const actual = new Date().getFullYear();
+          if (!Number.isInteger(anio) || anio < 2000 || anio > actual + 1 || !Number.isInteger(mes) || mes < 1 || mes > 12) {
+            throw new ErrorAuth(400, "Año o mes no valido.");
+          }
+          carpetaId = await obtenerOCrearCarpeta(String(anio), carpetaId, token);
+          carpetaId = await obtenerOCrearCarpeta(`${String(mes).padStart(2, "0")} ${MESES[mes - 1]}`, carpetaId, token);
         }
         cacheArbol = null;
         res.status(200).json({ carpetaId });
