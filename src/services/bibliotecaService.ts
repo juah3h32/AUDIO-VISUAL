@@ -9,9 +9,14 @@ export interface DivisionBiblioteca {
   carpetaId: string;
 }
 
-export interface TipoBiblioteca {
+export interface OpcionBiblioteca {
   clave: string;
   nombre: string;
+}
+
+/** Videos y Fotos traen `estados` (RAW / Editado); dentro van los temas (Maquinaria...). */
+export interface TipoBiblioteca extends OpcionBiblioteca {
+  estados?: OpcionBiblioteca[];
 }
 
 export interface InfoBiblioteca {
@@ -22,6 +27,7 @@ export interface InfoBiblioteca {
   puedeSubir: boolean;
   puedeBorrar: boolean;
   tipos: TipoBiblioteca[];
+  temas: OpcionBiblioteca[];
   divisiones: DivisionBiblioteca[];
 }
 
@@ -57,25 +63,40 @@ export function buscarEnBiblioteca(texto: string): Promise<{ items: ItemBibliote
   return apiFetch(`/api/biblioteca?${new URLSearchParams({ accion: "buscar", q: texto })}`);
 }
 
-export async function carpetaDestino(division: string, tipo: string): Promise<string> {
+export async function carpetaDestino(destino: {
+  division: string;
+  tipo: string;
+  estado?: string;
+  tema?: string;
+}): Promise<string> {
   const r = await apiFetch<{ carpetaId: string }>("/api/biblioteca", {
     method: "POST",
-    body: JSON.stringify({ accion: "carpetaTipo", division, tipo }),
+    body: JSON.stringify({ accion: "carpetaTipo", ...destino }),
   });
   return r.carpetaId;
+}
+
+export function crearEstructuraEn(division: string): Promise<void> {
+  return apiFetch("/api/biblioteca", { method: "POST", body: JSON.stringify({ accion: "crearEstructura", division }) });
 }
 
 export function borrarDeBiblioteca(id: string): Promise<void> {
   return apiFetch("/api/biblioteca", { method: "POST", body: JSON.stringify({ accion: "borrar", id }) });
 }
 
-/** Tipo sugerido segun el archivo, para preseleccionar en el dialogo de subida. */
-export function tipoSugerido(file: File): string {
+const EXT_FOTO_RAW = ["arw", "cr2", "cr3", "nef", "dng", "raf", "orf"];
+const EXT_VIDEO_RAW = ["mxf", "mts"];
+
+/** Tipo (y estado si es obvio por la extension) sugerido para preseleccionar al subir. Un .MP4
+ * en S-Log no se distingue de uno editado por la extension: ahi el estado lo elige la persona. */
+export function tipoSugerido(file: File): { tipo: string; estado?: string } {
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (file.type.startsWith("video/")) return "videos";
-  if (["ai", "psd", "fig", "sketch", "eps", "svg"].includes(ext)) return "disenos";
-  if (file.type.startsWith("image/")) return "fotos";
-  return "documentos";
+  if (EXT_VIDEO_RAW.includes(ext)) return { tipo: "videos", estado: "raw" };
+  if (EXT_FOTO_RAW.includes(ext)) return { tipo: "fotos", estado: "raw" };
+  if (file.type.startsWith("video/")) return { tipo: "videos" };
+  if (["ai", "psd", "fig", "sketch", "eps", "svg"].includes(ext)) return { tipo: "disenos" };
+  if (file.type.startsWith("image/")) return { tipo: "fotos" };
+  return { tipo: "documentos" };
 }
 
 export function urlDescarga(item: Pick<ItemBiblioteca, "id" | "nombre">): string {

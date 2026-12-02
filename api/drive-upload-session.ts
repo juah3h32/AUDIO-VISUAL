@@ -83,6 +83,7 @@ const EXTENSIONES_PERMITIDAS = new Set([
   "pdf", "ai", "psd", "fig", "sketch", "eps",
   "ttf", "otf", "woff", "woff2",
   "docx", "xlsx", "pptx", "mp3", "wav",
+  "mxf", "mts", "arw", "cr2", "cr3", "nef", "dng", "raf", "orf", "tif", "tiff",
 ]);
 
 function extensionDe(nombre: string): string {

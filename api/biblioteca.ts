@@ -23,16 +23,48 @@ import { tokenPropietarioDrive, driveGet, escaparQ, TODAS_LAS_UNIDADES } from ".
  * GET  ?accion=divisiones                  -> carpetas de primer nivel + tipos
  * GET  ?accion=listar&carpeta=ID[&pagina=] -> contenido de una carpeta + ruta (breadcrumb)
  * GET  ?accion=buscar&q=texto              -> archivos por nombre en toda la biblioteca
- * POST {accion:"carpetaTipo", division: carpetaId, tipo} -> id de carpeta destino para subir
+ * POST {accion:"carpetaTipo", division, tipo, estado?, tema?} -> id de carpeta destino para subir
+ * POST {accion:"crearEstructura", division} -> crea el arbol estandar en esa carpeta (superadmin / lider)
+ *
+ * Estructura estandar dentro de cada division:
+ *   Videos/RAW (S-Log)|Editados/Maquinaria|Personal|Producto|Planta
+ *   Fotos/RAW|Editadas/Maquinaria|Personal|Producto|Planta
+ *   Diseños/   Documentos/
  * POST {accion:"borrar", id}               -> manda a papelera (solo superadmin / lider)
  */
 
-const TIPOS = [
-  { clave: "videos", nombre: "Videos" },
-  { clave: "fotos", nombre: "Fotos" },
+interface Opcion {
+  clave: string;
+  nombre: string;
+}
+
+const TEMAS: Opcion[] = [
+  { clave: "maquinaria", nombre: "Maquinaria" },
+  { clave: "personal", nombre: "Personal" },
+  { clave: "producto", nombre: "Producto" },
+  { clave: "planta", nombre: "Planta" },
+];
+
+const TIPOS: (Opcion & { estados?: Opcion[] })[] = [
+  {
+    clave: "videos",
+    nombre: "Videos",
+    estados: [
+      { clave: "raw", nombre: "RAW (S-Log)" },
+      { clave: "editado", nombre: "Editados" },
+    ],
+  },
+  {
+    clave: "fotos",
+    nombre: "Fotos",
+    estados: [
+      { clave: "raw", nombre: "RAW" },
+      { clave: "editado", nombre: "Editadas" },
+    ],
+  },
   { clave: "disenos", nombre: "Diseños" },
   { clave: "documentos", nombre: "Documentos" },
-] as const;
+];
 
 const ROLES_SUBEN = new Set(["superadmin", "lider_audiovisual", "colaborador_audiovisual"]);
 const ROLES_BORRAN = new Set(["superadmin", "lider_audiovisual"]);
@@ -57,6 +89,42 @@ function raizId(): string {
 }
 
 const CARPETA_PROYECTOS = "AV Control";
+
+/** Busca de una vez las subcarpetas `nombres` bajo `parentId` y crea (en paralelo) las que falten.
+ * Una sola consulta de lista en vez de una busqueda por nombre: crear el arbol de una division
+ * son ~24 carpetas y en serie no cabria en el tiempo de la funcion. */
+async function obtenerOCrearHijas(parentId: string, nombres: string[], token: string): Promise<Record<string, string>> {
+  const q = encodeURIComponent(`'${escaparQ(parentId)}' in parents and mimeType='${MIME_CARPETA}' and trashed=false`);
+  const data = await driveGet<{ files?: { id: string; name: string }[] }>(
+    `files?q=${q}&fields=files(id,name)&orderBy=createdTime&pageSize=1000&${TODAS_LAS_UNIDADES}`,
+    token
+  );
+  const ids: Record<string, string> = {};
+  for (const f of data.files ?? []) if (!(f.name in ids)) ids[f.name] = f.id;
+  await Promise.all(
+    nombres
+      .filter((n) => !ids[n])
+      .map(async (n) => {
+        ids[n] = await obtenerOCrearCarpeta(n, parentId, token);
+      })
+  );
+  return ids;
+}
+
+async function crearEstructura(divisionId: string, token: string): Promise<void> {
+  const nivelTipos = await obtenerOCrearHijas(divisionId, TIPOS.map((t) => t.nombre), token);
+  await Promise.all(
+    TIPOS.filter((t) => t.estados).map(async (t) => {
+      const estados = t.estados!.map((e) => e.nombre);
+      const nivelEstados = await obtenerOCrearHijas(nivelTipos[t.nombre], estados, token);
+      await Promise.all(
+        estados.map(async (e) => {
+          await obtenerOCrearHijas(nivelEstados[e], TEMAS.map((x) => x.nombre), token);
+        })
+      );
+    })
+  );
+}
 
 // --- Carpetas ---------------------------------------------------------------------------------
 
@@ -258,6 +326,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           puedeSubir: ROLES_SUBEN.has(usuario.rol),
           puedeBorrar: ROLES_BORRAN.has(usuario.rol),
           tipos: TIPOS,
+          temas: TEMAS,
           divisiones: todas
             .filter((c) => c.id !== proyectos?.id)
             .map((c) => ({ clave: c.id, carpetaId: c.id, ...separarNumero(c.nombre) })),
@@ -325,7 +394,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (req.method === "POST") {
-      const body = cuerpoJson<{ accion?: string; division?: string; tipo?: string; id?: string }>(req);
+      const body = cuerpoJson<{
+        accion?: string;
+        division?: string;
+        tipo?: string;
+        estado?: string;
+        tema?: string;
+        id?: string;
+      }>(req);
 
       if (body.accion === "carpetaTipo") {
         exigirRol(usuario, ROLES_SUBEN, "Tu rol no puede subir material a la Biblioteca.");
@@ -333,9 +409,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
         const tipo = TIPOS.find((t) => t.clave === body.tipo);
         if (!division || !tipo) throw new ErrorAuth(400, "Carpeta o tipo no valido.");
-        const carpetaId = await obtenerOCrearCarpeta(tipo.nombre, division.id, token);
+        let carpetaId = await obtenerOCrearCarpeta(tipo.nombre, division.id, token);
+        if (tipo.estados) {
+          const estado = tipo.estados.find((e) => e.clave === body.estado);
+          if (!estado) throw new ErrorAuth(400, "Elige RAW o Editado.");
+          carpetaId = await obtenerOCrearCarpeta(estado.nombre, carpetaId, token);
+          if (body.tema) {
+            const tema = TEMAS.find((t) => t.clave === body.tema);
+            if (!tema) throw new ErrorAuth(400, "Tema no valido.");
+            carpetaId = await obtenerOCrearCarpeta(tema.nombre, carpetaId, token);
+          }
+        }
         cacheArbol = null;
         res.status(200).json({ carpetaId });
+        return;
+      }
+
+      if (body.accion === "crearEstructura") {
+        exigirRol(usuario, ROLES_BORRAN, "Solo superadmin o lider audiovisual pueden crear la estructura.");
+        cacheRaiz = null;
+        const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
+        if (!division || division.nombre === CARPETA_PROYECTOS) throw new ErrorAuth(400, "Carpeta no valida.");
+        await crearEstructura(division.id, token);
+        cacheArbol = null;
+        res.status(200).json({ ok: true });
         return;
       }
 

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  FolderTree,
   File as FileIcon,
   FileText,
   Film,
@@ -28,6 +29,7 @@ import { cn } from "@/lib/utils";
 import {
   borrarDeBiblioteca,
   buscarEnBiblioteca,
+  crearEstructuraEn,
   esNativoGoogle,
   listarCarpeta,
   obtenerInfoBiblioteca,
@@ -47,6 +49,9 @@ export function BibliotecaPage() {
   const [texto, setTexto] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [subirAbierto, setSubirAbierto] = useState(false);
+  const [confirmarEstructura, setConfirmarEstructura] = useState(false);
+  const [estructura, setEstructura] = useState<{ hechas: number; total: number; errores: string[] } | null>(null);
+  const qc = useQueryClient();
 
   useEffect(() => {
     const t = setTimeout(() => setBusqueda(texto.trim()), 400);
@@ -58,6 +63,23 @@ export function BibliotecaPage() {
   const abrir = (id: string | null) => {
     setTexto("");
     setParams(id ? { c: id } : {});
+  };
+
+  /** Una llamada por carpeta (en serie): todo junto no cabe en el tiempo de una funcion. */
+  const crearEstructuraEnTodas = async () => {
+    if (!info.data) return;
+    const divisiones = info.data.divisiones;
+    const errores: string[] = [];
+    setEstructura({ hechas: 0, total: divisiones.length, errores });
+    for (let i = 0; i < divisiones.length; i++) {
+      try {
+        await crearEstructuraEn(divisiones[i].carpetaId);
+      } catch (err) {
+        errores.push(`${divisiones[i].nombre}: ${err instanceof Error ? err.message : "error"}`);
+      }
+      setEstructura({ hechas: i + 1, total: divisiones.length, errores: [...errores] });
+    }
+    qc.invalidateQueries({ queryKey: ["biblioteca"] });
   };
 
   const divisionActual = useMemo(() => {
@@ -73,12 +95,40 @@ export function BibliotecaPage() {
             <ExternalLink className="h-3.5 w-3.5" /> Abrir en Drive
           </a>
         )}
+        {info.data?.puedeBorrar && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setConfirmarEstructura(true)}
+            disabled={Boolean(estructura && estructura.hechas < estructura.total)}
+          >
+            <FolderTree className="h-3.5 w-3.5" />
+            {estructura && estructura.hechas < estructura.total
+              ? `Creando ${estructura.hechas}/${estructura.total}…`
+              : "Crear estructura"}
+          </Button>
+        )}
         {info.data?.puedeSubir && (
           <Button size="sm" onClick={() => setSubirAbierto(true)}>
             <Upload className="h-3.5 w-3.5" /> Subir material
           </Button>
         )}
       </PageHeader>
+
+      {estructura && estructura.hechas === estructura.total && (
+        <div className="rounded-lg border border-border bg-card px-3 py-2 text-sm">
+          {estructura.errores.length === 0 ? (
+            <span>Estructura lista en {estructura.total} carpetas.</span>
+          ) : (
+            <span className="text-destructive">
+              Fallaron {estructura.errores.length}: {estructura.errores.join(" · ")}
+            </span>
+          )}{" "}
+          <button type="button" className="underline text-muted-foreground" onClick={() => setEstructura(null)}>
+            Cerrar
+          </button>
+        </div>
+      )}
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -114,6 +164,24 @@ export function BibliotecaPage() {
       ) : (
         <GridDivisiones info={info.data} onAbrir={abrir} />
       )}
+
+      <ConfirmDialog
+        open={confirmarEstructura}
+        onOpenChange={setConfirmarEstructura}
+        title="¿Crear la estructura en todas las carpetas?"
+        description={
+          <>
+            En cada una de las {info.data?.divisiones.length ?? 0} carpetas se crean (solo las que falten): Videos y Fotos
+            con RAW / Editado y dentro Maquinaria, Personal, Producto y Planta; además Diseños y Documentos. No se mueve ni
+            borra nada.
+          </>
+        }
+        confirmLabel="Crear"
+        onConfirm={() => {
+          setConfirmarEstructura(false);
+          void crearEstructuraEnTodas();
+        }}
+      />
 
       {info.data && (
         <SubirMaterialDialog

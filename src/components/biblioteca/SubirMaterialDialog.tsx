@@ -31,6 +31,8 @@ export function SubirMaterialDialog({
   const [archivos, setArchivos] = useState<File[]>([]);
   const [division, setDivision] = useState(divisionInicial ?? "");
   const [tipo, setTipo] = useState("");
+  const [estado, setEstado] = useState("");
+  const [tema, setTema] = useState("ninguno");
   const [error, setError] = useState<string | null>(null);
   const [preparando, setPreparando] = useState(false);
 
@@ -39,6 +41,8 @@ export function SubirMaterialDialog({
       setArchivos([]);
       setDivision(divisionInicial ?? "");
       setTipo("");
+      setEstado("");
+      setTema("ninguno");
       setError(null);
     }
   }, [open, divisionInicial]);
@@ -47,16 +51,28 @@ export function SubirMaterialDialog({
     if (!lista?.length) return;
     const nuevos = Array.from(lista);
     setArchivos((a) => [...a, ...nuevos]);
-    if (!tipo) setTipo(tipoSugerido(nuevos[0]));
+    if (!tipo) {
+      const sugerido = tipoSugerido(nuevos[0]);
+      setTipo(sugerido.tipo);
+      if (sugerido.estado) setEstado(sugerido.estado);
+    }
   };
 
+  const tipoActual = info.tipos.find((t) => t.clave === tipo);
+  const pideEstado = Boolean(tipoActual?.estados);
+  const listo = archivos.length > 0 && Boolean(division) && Boolean(tipo) && (!pideEstado || Boolean(estado));
+
   const subir = async () => {
-    if (!archivos.length || !division || !tipo) return;
+    if (!listo) return;
     setError(null);
     setPreparando(true);
     let carpetaId: string;
     try {
-      carpetaId = await carpetaDestino(division, tipo);
+      carpetaId = await carpetaDestino({
+        division,
+        tipo,
+        ...(pideEstado ? { estado, tema: tema === "ninguno" ? undefined : tema } : {}),
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo preparar la carpeta en Drive.");
       setPreparando(false);
@@ -111,7 +127,13 @@ export function SubirMaterialDialog({
             </div>
             <div className="space-y-1.5">
               <Label>Tipo</Label>
-              <Select value={tipo} onValueChange={setTipo}>
+              <Select
+                value={tipo}
+                onValueChange={(v) => {
+                  setTipo(v);
+                  setEstado("");
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Elige tipo" />
                 </SelectTrigger>
@@ -125,6 +147,42 @@ export function SubirMaterialDialog({
               </Select>
             </div>
           </div>
+
+          {pideEstado && tipoActual?.estados && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>Estado</Label>
+                <Select value={estado} onValueChange={setEstado}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="RAW o editado" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {tipoActual.estados.map((e) => (
+                      <SelectItem key={e.clave} value={e.clave}>
+                        {e.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Tema</Label>
+                <Select value={tema} onValueChange={setTema}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ninguno">Sin tema</SelectItem>
+                    {info.temas.map((t) => (
+                      <SelectItem key={t.clave} value={t.clave}>
+                        {t.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
 
           <input
             ref={inputRef}
@@ -176,7 +234,7 @@ export function SubirMaterialDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
-          <Button onClick={subir} disabled={!archivos.length || !division || !tipo || preparando}>
+          <Button onClick={subir} disabled={!listo || preparando}>
             {preparando ? "Preparando…" : `Subir ${archivos.length || ""}`.trim()}
           </Button>
         </DialogFooter>
