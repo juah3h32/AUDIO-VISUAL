@@ -90,10 +90,14 @@ Que hice:
 
 Evidencia: `npm run lint` OK, tsc api OK, `vite build` OK. Sin prueba contra Drive real (falta carpeta raiz).
 
-Pendiente: crear carpeta raiz en Drive empresa, compartir editor con cuenta central + lector con service account, poner `BIBLIOTECA_DRIVE_FOLDER_ID` en Vercel, probar. Material viejo NO se migra (decision usuario).
+- DEPLOY: commits 4d774ec (sprints 1-2) + a62e525 (biblioteca) en juah3h32/AUDIO-VISUAL. Push NO dispara deploy: se hizo `vercel deploy --prod`. Carpeta + variable + shares hechos por usuario. `/api/biblioteca` responde 401 sin sesion (vivo).
+
+Pendiente: prueba con sesion real (abrir /biblioteca). Material viejo NO se migra (decision usuario).
 
 % MVP: sin cambio.
 
-Bloqueo: setup Drive (usuario).
+Bloqueo: ninguno.
 
 Semaforo: Verde.
+
+- Ajuste: entregables ahora suben a `<BIBLIOTECA>/AV Control/<proyecto>` (commit 54b86ca, sin deploy). Biblioteca muestra tarjeta "Proyectos AV"; busqueda cubre todo. Hallazgo: variable apuntaba a `05 PRODUCCIÓN` (no a `Biblioteca GO`), 10 divisiones vacias quedaron ahi. Pendiente usuario: cambiar variable a id de `Biblioteca GO`, borrar 10 carpetas vacias en `05 PRODUCCIÓN`, deploy.

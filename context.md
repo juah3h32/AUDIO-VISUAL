@@ -21,7 +21,7 @@ App web real (no maqueta). Centraliza operacion del depto audiovisual: requisici
 - Frontend: React + TypeScript + Vite + Tailwind + shadcn/ui + Lucide + Recharts + TanStack Query + React Hook Form + Zod.
 - Auth: Firebase Auth (Google) — unico pedazo de Firebase que sigue en uso.
 - Base de datos: **Turso (libSQL/SQLite)**, desde el 2026-11-04 (antes Firestore — ver "Migracion Firestore -> Turso" abajo). Acceso SIEMPRE via funciones serverless de Vercel (`api/db/*.ts`), nunca desde el navegador — Turso no tiene reglas de seguridad declarativas como Firestore, asi que toda la autorizacion vive en servidor (`api/db/_shared/authz.ts`).
-- Archivos (videos, fotos, logos, PDFs): Google Drive, centralizado en el Drive personal de `pablocorona111@gmail.com` via funciones serverless de Vercel (`api/drive-*.ts`), no Firebase Storage ni Drive personal de cada usuario.
+- Archivos (videos, fotos, logos, PDFs): Google Drive empresa. Cuenta central OAuth = `marketing.becarios@grupo-ortiz.com` (verificado 2026-12-02 por dueño de carpetas creadas; antes `pablocorona111@gmail.com`). Todo vive en carpeta `Biblioteca GO` (`BIBLIOTECA_DRIVE_FOLDER_ID`, dentro de `05 PRODUCCIÓN`): divisiones `01 ARPILLA`..`10 ACOLCHADO` + `AV Control/<proyecto>` (entregables). Via `api/drive-*.ts` y `api/biblioteca.ts`.
 - Hosting/deploy: Vercel (proyecto `control-go`).
 
 ## Migracion Firestore -> Turso (2026-11-04)
