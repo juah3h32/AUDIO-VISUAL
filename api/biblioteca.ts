@@ -5,10 +5,13 @@ import { ErrorAuth } from "./_shared/session.js";
 import { tokenPropietarioDrive, driveGet, escaparQ, TODAS_LAS_UNIDADES } from "./_shared/driveOwner.js";
 
 /**
- * Biblioteca de material por division (Arpilla, Cuerda, Rafia...). Fuente unica: una carpeta de
- * Drive (`BIBLIOTECA_DRIVE_FOLDER_ID`) que la app ordena sola:
+ * Biblioteca de material. Fuente unica: una carpeta de Drive (`BIBLIOTECA_DRIVE_FOLDER_ID`). Cada
+ * carpeta de primer nivel de la raiz es una "division" (tal cual la tenga el equipo, ej.
+ * "02 ARPILLAS", "05 ESQUINEROS") — la app NO impone nombres. Al subir se crea, si falta:
  *
- *   <raiz>/02 CUERDA/Videos|Fotos|Diseños|Documentos/...
+ *   <raiz>/<carpeta elegida>/Videos|Fotos|Diseños|Documentos/...
+ *
+ * "AV Control" (entregables, ver drive-upload-session.ts) se muestra aparte como Proyectos.
  *
  * Todo pasa por la cuenta central (OAuth del dueño, scope drive completo). La raiz tiene que
  * estar compartida como EDITOR con esa cuenta (listar + subir) y como LECTOR con la cuenta de
@@ -17,25 +20,12 @@ import { tokenPropietarioDrive, driveGet, escaparQ, TODAS_LAS_UNIDADES } from ".
  * Toda carpeta/archivo que se pide se valida contra la raiz (subiendo por `parents`) — sin eso
  * cualquier usuario podria listar o borrar cualquier cosa del Drive de la cuenta central.
  *
- * GET  ?accion=divisiones                  -> divisiones + tipos (crea carpetas faltantes)
+ * GET  ?accion=divisiones                  -> carpetas de primer nivel + tipos
  * GET  ?accion=listar&carpeta=ID[&pagina=] -> contenido de una carpeta + ruta (breadcrumb)
  * GET  ?accion=buscar&q=texto              -> archivos por nombre en toda la biblioteca
- * POST {accion:"carpetaTipo", division, tipo} -> id de carpeta destino para subir
+ * POST {accion:"carpetaTipo", division: carpetaId, tipo} -> id de carpeta destino para subir
  * POST {accion:"borrar", id}               -> manda a papelera (solo superadmin / lider)
  */
-
-const DIVISIONES = [
-  { clave: "arpilla", numero: "01", nombre: "Arpilla" },
-  { clave: "cuerda", numero: "02", nombre: "Cuerda" },
-  { clave: "rafia", numero: "03", nombre: "Rafia" },
-  { clave: "empaque-flexible", numero: "04", nombre: "Empaque Flexible" },
-  { clave: "saco", numero: "05", nombre: "Saco" },
-  { clave: "stretch-film", numero: "06", nombre: "Stretch Film" },
-  { clave: "esquinero", numero: "07", nombre: "Esquinero" },
-  { clave: "naturizable", numero: "08", nombre: "Naturizable" },
-  { clave: "bolsas", numero: "09", nombre: "Bolsas" },
-  { clave: "acolchado", numero: "10", nombre: "Acolchado" },
-] as const;
 
 const TIPOS = [
   { clave: "videos", nombre: "Videos" },
@@ -66,9 +56,7 @@ function raizId(): string {
   return id;
 }
 
-function nombreCarpetaDivision(d: (typeof DIVISIONES)[number]): string {
-  return `${d.numero} ${d.nombre.toUpperCase()}`;
-}
+const CARPETA_PROYECTOS = "AV Control";
 
 // --- Carpetas ---------------------------------------------------------------------------------
 
@@ -97,20 +85,38 @@ async function obtenerOCrearCarpeta(nombre: string, parentId: string, token: str
   return ((await res.json()) as { id: string }).id;
 }
 
-/** carpetaId por division — se llena una vez por instancia de la funcion. */
-let cacheDivisiones: { raiz: string; ids: Record<string, string> } | null = null;
+interface CarpetaRaiz {
+  id: string;
+  nombre: string;
+}
 
-async function idsDivisiones(token: string): Promise<Record<string, string>> {
+/** Carpetas de primer nivel de la raiz (todas, paginado). Cache corto: el equipo las mueve a mano. */
+let cacheRaiz: { raiz: string; vence: number; carpetas: CarpetaRaiz[] } | null = null;
+
+async function carpetasRaiz(token: string): Promise<CarpetaRaiz[]> {
   const raiz = raizId();
-  if (cacheDivisiones?.raiz === raiz) return cacheDivisiones.ids;
-  const ids: Record<string, string> = {};
-  // En serie, no en paralelo: con dos busquedas simultaneas sobre una raiz vacia se crearian
-  // carpetas duplicadas con el mismo nombre.
-  for (const d of DIVISIONES) {
-    ids[d.clave] = await obtenerOCrearCarpeta(nombreCarpetaDivision(d), raiz, token);
-  }
-  cacheDivisiones = { raiz, ids };
-  return ids;
+  if (cacheRaiz?.raiz === raiz && cacheRaiz.vence > Date.now()) return cacheRaiz.carpetas;
+  const carpetas: CarpetaRaiz[] = [];
+  let pagina: string | undefined;
+  do {
+    const q = encodeURIComponent(`'${escaparQ(raiz)}' in parents and mimeType='${MIME_CARPETA}' and trashed=false`);
+    const data = await driveGet<{ files?: { id: string; name: string }[]; nextPageToken?: string }>(
+      `files?q=${q}&fields=nextPageToken,files(id,name)&orderBy=name&pageSize=1000&${TODAS_LAS_UNIDADES}${
+        pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ""
+      }`,
+      token
+    );
+    for (const f of data.files ?? []) carpetas.push({ id: f.id, nombre: f.name });
+    pagina = data.nextPageToken;
+  } while (pagina);
+  cacheRaiz = { raiz, vence: Date.now() + 60 * 1000, carpetas };
+  return carpetas;
+}
+
+/** "02 ARPILLAS" -> { numero: "02", nombre: "ARPILLAS" }. Sin numero al inicio: numero "". */
+function separarNumero(nombre: string): { numero: string; nombre: string } {
+  const m = nombre.trim().match(/^(\d{1,3})[\s._-]+(.+)$/);
+  return m ? { numero: m[1], nombre: m[2].trim() } : { numero: "", nombre: nombre.trim() };
 }
 
 // --- Validacion de pertenencia a la raiz --------------------------------------------------------
@@ -156,48 +162,55 @@ async function rutaDentroDeRaiz(id: string, token: string): Promise<{ id: string
 
 // --- Busqueda ---------------------------------------------------------------------------------
 
-/** Todas las carpetas bajo la raiz (BFS) -> clave de division a la que pertenecen. */
+/** Todas las carpetas bajo la raiz (BFS) -> id de la carpeta de primer nivel a la que pertenecen. */
 let cacheArbol: { vence: number; carpetas: Map<string, string> } | null = null;
-const MAX_CARPETAS = 400;
+const MAX_CARPETAS = 3000;
+const LOTE_PADRES = 40;
+const CONSULTAS_PARALELAS = 8;
 
-async function arbolCarpetas(token: string): Promise<Map<string, string>> {
-  if (cacheArbol && cacheArbol.vence > Date.now()) return cacheArbol.carpetas;
-  const ids = await idsDivisiones(token);
-  // Solo divisiones + "AV Control" (entregables), NO toda la raiz: la raiz puede ser una carpeta
-  // grande del equipo (ej. "05 PRODUCCIÓN") con cientos de subcarpetas ajenas a la biblioteca.
-  // "" = fuera de division.
-  const carpetas = new Map<string, string>(Object.entries(ids).map(([clave, id]) => [id, clave]));
-  const proyectos = await buscarCarpeta("AV Control", raizId(), token);
-  if (proyectos) carpetas.set(proyectos, "");
-  let nivel: string[] = [...carpetas.keys()];
+async function hijasDe(padres: string[], token: string): Promise<{ id: string; parents?: string[] }[]> {
+  const cond = padres.map((p) => `'${escaparQ(p)}' in parents`).join(" or ");
+  const salida: { id: string; parents?: string[] }[] = [];
+  let pagina: string | undefined;
+  do {
+    const q = encodeURIComponent(`mimeType='${MIME_CARPETA}' and trashed=false and (${cond})`);
+    const data = await driveGet<{ files?: { id: string; parents?: string[] }[]; nextPageToken?: string }>(
+      `files?q=${q}&fields=nextPageToken,files(id,parents)&pageSize=1000&${TODAS_LAS_UNIDADES}${
+        pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ""
+      }`,
+      token
+    );
+    salida.push(...(data.files ?? []));
+    pagina = data.nextPageToken;
+  } while (pagina);
+  return salida;
+}
+
+async function arbolCarpetas(token: string): Promise<{ carpetas: Map<string, string>; truncado: boolean }> {
+  if (cacheArbol && cacheArbol.vence > Date.now()) {
+    return { carpetas: cacheArbol.carpetas, truncado: cacheArbol.carpetas.size >= MAX_CARPETAS };
+  }
+  const primerNivel = await carpetasRaiz(token);
+  const carpetas = new Map<string, string>(primerNivel.map((c) => [c.id, c.id]));
+  let nivel = primerNivel.map((c) => c.id);
   while (nivel.length && carpetas.size < MAX_CARPETAS) {
+    const lotes: string[][] = [];
+    for (let i = 0; i < nivel.length; i += LOTE_PADRES) lotes.push(nivel.slice(i, i + LOTE_PADRES));
     const siguiente: string[] = [];
-    for (let i = 0; i < nivel.length; i += 30) {
-      const lote = nivel.slice(i, i + 30);
-      const padres = lote.map((p) => `'${escaparQ(p)}' in parents`).join(" or ");
-      let pagina: string | undefined;
-      do {
-        const q = encodeURIComponent(`mimeType='${MIME_CARPETA}' and trashed=false and (${padres})`);
-        const data = await driveGet<{ files?: { id: string; parents?: string[] }[]; nextPageToken?: string }>(
-          `files?q=${q}&fields=nextPageToken,files(id,parents)&pageSize=1000&${TODAS_LAS_UNIDADES}${
-            pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ""
-          }`,
-          token
-        );
-        for (const f of data.files ?? []) {
-          if (carpetas.has(f.id)) continue;
-          const padre = f.parents?.[0] ?? "";
-          if (!carpetas.has(padre)) continue;
-          carpetas.set(f.id, carpetas.get(padre) ?? "");
-          siguiente.push(f.id);
-        }
-        pagina = data.nextPageToken;
-      } while (pagina);
+    for (let i = 0; i < lotes.length; i += CONSULTAS_PARALELAS) {
+      const resultados = await Promise.all(lotes.slice(i, i + CONSULTAS_PARALELAS).map((l) => hijasDe(l, token)));
+      for (const f of resultados.flat()) {
+        if (carpetas.has(f.id)) continue;
+        const top = carpetas.get(f.parents?.[0] ?? "");
+        if (!top) continue;
+        carpetas.set(f.id, top);
+        siguiente.push(f.id);
+      }
     }
     nivel = siguiente;
   }
-  cacheArbol = { vence: Date.now() + 2 * 60 * 1000, carpetas };
-  return carpetas;
+  cacheArbol = { vence: Date.now() + 3 * 60 * 1000, carpetas };
+  return { carpetas, truncado: carpetas.size >= MAX_CARPETAS };
 }
 
 function aSalida(f: ArchivoDrive, division?: string) {
@@ -234,18 +247,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const accion = String(req.query.accion ?? "");
 
       if (accion === "divisiones") {
-        const ids = await idsDivisiones(token);
         const raiz = raizId();
-        // Solo buscar, no crear: la crea la primera subida de un entregable.
-        const proyectosId = await buscarCarpeta("AV Control", raiz, token);
+        const todas = await carpetasRaiz(token);
+        // "AV Control" la crea la primera subida de un entregable; aqui solo se muestra si existe.
+        const proyectos = todas.find((c) => c.nombre === CARPETA_PROYECTOS);
         res.status(200).json({
-          proyectosId,
+          proyectosId: proyectos?.id ?? null,
           raizId: raiz,
           raizUrl: `https://drive.google.com/drive/folders/${raiz}`,
           puedeSubir: ROLES_SUBEN.has(usuario.rol),
           puedeBorrar: ROLES_BORRAN.has(usuario.rol),
           tipos: TIPOS,
-          divisiones: DIVISIONES.map((d) => ({ ...d, carpetaId: ids[d.clave] })),
+          divisiones: todas
+            .filter((c) => c.id !== proyectos?.id)
+            .map((c) => ({ clave: c.id, carpetaId: c.id, ...separarNumero(c.nombre) })),
         });
         return;
       }
@@ -280,21 +295,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           res.status(200).json({ items: [] });
           return;
         }
-        const carpetas = await arbolCarpetas(token);
+        const { carpetas, truncado } = await arbolCarpetas(token);
         const ids = [...carpetas.keys()];
         const resultados: ReturnType<typeof aSalida>[] = [];
-        for (let i = 0; i < ids.length && resultados.length < 100; i += 30) {
-          const padres = ids.slice(i, i + 30).map((p) => `'${escaparQ(p)}' in parents`).join(" or ");
-          const q = encodeURIComponent(
-            `name contains '${escaparQ(texto)}' and trashed=false and mimeType!='${MIME_CARPETA}' and (${padres})`
+        const lotes: string[][] = [];
+        for (let i = 0; i < ids.length; i += LOTE_PADRES) lotes.push(ids.slice(i, i + LOTE_PADRES));
+        for (let i = 0; i < lotes.length && resultados.length < 100; i += CONSULTAS_PARALELAS) {
+          const paginas = await Promise.all(
+            lotes.slice(i, i + CONSULTAS_PARALELAS).map((lote) => {
+              const padres = lote.map((p) => `'${escaparQ(p)}' in parents`).join(" or ");
+              const q = encodeURIComponent(
+                `name contains '${escaparQ(texto)}' and trashed=false and mimeType!='${MIME_CARPETA}' and (${padres})`
+              );
+              return driveGet<{ files?: ArchivoDrive[] }>(
+                `files?q=${q}&fields=files(${CAMPOS_ARCHIVO})&pageSize=100&${TODAS_LAS_UNIDADES}`,
+                token
+              );
+            })
           );
-          const data = await driveGet<{ files?: ArchivoDrive[] }>(
-            `files?q=${q}&fields=files(${CAMPOS_ARCHIVO})&pageSize=100&${TODAS_LAS_UNIDADES}`,
-            token
-          );
-          for (const f of data.files ?? []) resultados.push(aSalida(f, carpetas.get(f.parents?.[0] ?? "") || undefined));
+          for (const data of paginas) {
+            for (const f of data.files ?? []) resultados.push(aSalida(f, carpetas.get(f.parents?.[0] ?? "")));
+          }
         }
-        res.status(200).json({ items: resultados.slice(0, 100), truncado: carpetas.size >= MAX_CARPETAS });
+        res.status(200).json({ items: resultados.slice(0, 100), truncado });
         return;
       }
 
@@ -306,11 +329,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if (body.accion === "carpetaTipo") {
         exigirRol(usuario, ROLES_SUBEN, "Tu rol no puede subir material a la Biblioteca.");
-        const division = DIVISIONES.find((d) => d.clave === body.division);
+        cacheRaiz = null;
+        const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
         const tipo = TIPOS.find((t) => t.clave === body.tipo);
-        if (!division || !tipo) throw new ErrorAuth(400, "Division o tipo no valido.");
-        const ids = await idsDivisiones(token);
-        const carpetaId = await obtenerOCrearCarpeta(tipo.nombre, ids[division.clave], token);
+        if (!division || !tipo) throw new ErrorAuth(400, "Carpeta o tipo no valido.");
+        const carpetaId = await obtenerOCrearCarpeta(tipo.nombre, division.id, token);
         cacheArbol = null;
         res.status(200).json({ carpetaId });
         return;

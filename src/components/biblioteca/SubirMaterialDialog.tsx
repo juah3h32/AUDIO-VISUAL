@@ -89,21 +89,21 @@ export function SubirMaterialDialog({
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Subir material</DialogTitle>
-          <DialogDescription>Se guarda en Drive, en la carpeta de la division y tipo que elijas.</DialogDescription>
+          <DialogDescription>Se guarda en Drive dentro de la carpeta y tipo que elijas. Si la subcarpeta del tipo no existe, se crea.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>División</Label>
+              <Label>Carpeta</Label>
               <Select value={division} onValueChange={setDivision}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Elige división" />
+                  <SelectValue placeholder="Elige carpeta" />
                 </SelectTrigger>
                 <SelectContent>
                   {info.divisiones.map((d) => (
                     <SelectItem key={d.clave} value={d.clave}>
-                      {d.numero} · {d.nombre}
+                      {d.numero ? `${d.numero} · ${d.nombre}` : d.nombre}
                     </SelectItem>
                   ))}
                 </SelectContent>
