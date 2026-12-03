@@ -151,9 +151,28 @@ function filaAComentario(f: Record<string, unknown>) {
     autorNombre: String(f.autor_nombre),
     texto: String(f.texto),
     momento: f.momento ? String(f.momento) : undefined,
+    fotosRef: parseFotosRef(f.fotos_ref),
     creadoEn: String(f.creado_en),
     corregido: parseBool(f.corregido),
   };
+}
+
+/** URLs de las fotos a las que se amarra una observacion de fotografia (JSON). Sin valor =
+ * observacion vieja, solo con "Foto N" en `momento`. */
+function parseFotosRef(v: unknown): string[] | undefined {
+  if (typeof v !== "string" || !v) return undefined;
+  try {
+    const arr = JSON.parse(v);
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function limpiarFotosRef(v: unknown): string[] | null {
+  if (!Array.isArray(v)) return null;
+  const limpio = v.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length < 2048).slice(0, 500);
+  return limpio.length > 0 ? limpio : null;
 }
 
 /** Portado 1:1 de la regla `entregables.update` de firestore.rules. */
@@ -209,10 +228,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!esSuperadmin(usuario) && !esGestorRequisiciones(usuario)) {
           throw new ErrorAuth(403, "No tienes permiso para comentar este entregable.");
         }
-        const body = cuerpoJson<{ autorId: string; autorNombre: string; texto: string; momento?: string }>(req);
+        const body = cuerpoJson<{ autorId: string; autorNombre: string; texto: string; momento?: string; fotosRef?: unknown }>(req);
+        const fotosRef = limpiarFotosRef(body.fotosRef);
         await db().execute({
-          sql: "INSERT INTO entregables_comentarios (id, entregable_id, autor_id, autor_nombre, texto, momento, creado_en, corregido) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
-          args: [nuevoId(), id, body.autorId, body.autorNombre, body.texto, body.momento ?? null, new Date().toISOString()],
+          sql: "INSERT INTO entregables_comentarios (id, entregable_id, autor_id, autor_nombre, texto, momento, creado_en, corregido, fotos_ref) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)",
+          args: [nuevoId(), id, body.autorId, body.autorNombre, body.texto, body.momento ?? null, new Date().toISOString(), fotosRef ? JSON.stringify(fotosRef) : null],
         });
         res.status(201).json({ ok: true });
         return;
@@ -224,8 +244,69 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!fila) throw new ErrorAuth(404, "Entregable no encontrado.");
         const puede = esSuperadmin(usuario) || esGestorRequisiciones(usuario) || esLiderAudiovisual(usuario) || usuario.id === String(fila.responsable_id);
         if (!puede) throw new ErrorAuth(403, "No tienes permiso.");
-        await db().execute({ sql: "UPDATE entregables_comentarios SET corregido = 1 WHERE entregable_id = ? AND corregido = 0", args: [id] });
+        // `soloSinFoto`: al AGREGAR fotos a una galeria, solo cuentan como atendidas las
+        // observaciones generales — las amarradas a una foto se corrigen al reemplazar ESA foto.
+        const soloSinFoto = req.query.soloSinFoto === "1";
+        await db().execute({
+          sql: `UPDATE entregables_comentarios SET corregido = 1 WHERE entregable_id = ? AND corregido = 0${
+            soloSinFoto ? " AND fotos_ref IS NULL AND (momento IS NULL OR momento NOT LIKE 'Foto%')" : ""
+          }`,
+          args: [id],
+        });
         res.status(200).json({ ok: true });
+        return;
+      }
+
+      // Re-amarrar observaciones de fotografia a fotos concretas: (a) fijar `fotosRef` en
+      // observaciones viejas que solo tenian "Foto N" (antes de borrar/reordenar, para que el
+      // numero no se corra), (b) al subir la correccion de una foto, pasar sus observaciones de
+      // la URL vieja a la nueva y marcarlas corregidas (solo esas, no todas).
+      if (req.method === "PATCH" && req.query.action === "anclar-fotos") {
+        const entregable = await db().execute({ sql: "SELECT responsable_id FROM entregables WHERE id = ?", args: [id] });
+        const fila = entregable.rows[0];
+        if (!fila) throw new ErrorAuth(404, "Entregable no encontrado.");
+        const puede = esSuperadmin(usuario) || esGestorRequisiciones(usuario) || esLiderAudiovisual(usuario) || usuario.id === String(fila.responsable_id);
+        if (!puede) throw new ErrorAuth(403, "No tienes permiso.");
+        const body = cuerpoJson<{
+          anclas?: { comentarioId: string; fotosRef: unknown }[];
+          reemplazo?: { de: string; a: string };
+        }>(req);
+        const filas = await db().execute({
+          sql: "SELECT id, fotos_ref FROM entregables_comentarios WHERE entregable_id = ?",
+          args: [id],
+        });
+        const anclas = new Map<string, string[]>();
+        for (const a of (body.anclas ?? []).slice(0, 500)) {
+          const refs = limpiarFotosRef(a?.fotosRef);
+          if (a?.comentarioId && refs) anclas.set(String(a.comentarioId), refs);
+        }
+        const rp = body.reemplazo;
+        const reemplazo =
+          rp && typeof rp.de === "string" && typeof rp.a === "string" && rp.de && rp.a && rp.a.length < 2048 ? rp : null;
+        const stmts: { sql: string; args: (string | number)[] }[] = [];
+        for (const f of filas.rows) {
+          const row = f as Record<string, unknown>;
+          const comentarioId = String(row.id);
+          const actuales = parseFotosRef(row.fotos_ref);
+          // Un ancla solo se fija si la observacion todavia no tenia — nunca pisa una existente.
+          let refs = actuales ?? anclas.get(comentarioId);
+          if (!refs) continue;
+          let corregir = false;
+          if (reemplazo && refs.includes(reemplazo.de)) {
+            // Solo se marca corregida si ESA era su unica foto — una observacion sobre 3 fotos
+            // no queda corregida por arreglar 1.
+            corregir = refs.length === 1;
+            refs = refs.map((r) => (r === reemplazo.de ? reemplazo.a : r));
+          } else if (actuales) {
+            continue;
+          }
+          stmts.push({
+            sql: `UPDATE entregables_comentarios SET fotos_ref = ?${corregir ? ", corregido = 1" : ""} WHERE id = ? AND entregable_id = ?`,
+            args: [JSON.stringify(refs), comentarioId, id],
+          });
+        }
+        if (stmts.length > 0) await db().batch(stmts, "write");
+        res.status(200).json({ ok: true, actualizados: stmts.length });
         return;
       }
 

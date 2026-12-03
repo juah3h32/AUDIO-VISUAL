@@ -29,6 +29,7 @@ import {
   guardarFotosSinFondo,
   listarComentarios,
   marcarComentariosCorregidos,
+  anclarFotosComentarios,
   marcarDemo,
   marcarFotosParaBorrar,
   marcarEntregado,
@@ -357,8 +358,16 @@ export const useComentarios = (entregableId: string) =>
 export function useAgregarComentario(entregableId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: { autorId: string; autorNombre: string; texto: string; momento?: string }) =>
+    mutationFn: (data: { autorId: string; autorNombre: string; texto: string; momento?: string; fotosRef?: string[] }) =>
       agregarComentario(entregableId, data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["comentarios", entregableId] }),
+  });
+}
+
+export function useAnclarFotosComentarios(entregableId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof anclarFotosComentarios>[1]) => anclarFotosComentarios(entregableId, data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["comentarios", entregableId] }),
   });
 }
@@ -366,7 +375,7 @@ export function useAgregarComentario(entregableId: string) {
 export function useMarcarComentariosCorregidos(entregableId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => marcarComentariosCorregidos(entregableId),
+    mutationFn: (soloSinFoto?: boolean) => marcarComentariosCorregidos(entregableId, soloSinFoto ?? false),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["comentarios", entregableId] }),
   });
 }

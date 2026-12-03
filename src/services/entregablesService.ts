@@ -11,8 +11,12 @@ export interface ComentarioEntregable {
   autorId: string;
   autorNombre: string;
   texto: string;
-  /** Marcador de tiempo en el video, ej. "0:45" — opcional. */
+  /** Marcador de tiempo en el video, ej. "0:45" — opcional. En fotografia: "Foto 3" (texto
+   * historico, el numero REAL se calcula en vivo con `fotosRef`). */
   momento?: string;
+  /** URLs de las fotos de la galeria a las que se amarra la observacion — sobreviven a borrar,
+   * reordenar o reemplazar fotos (el numero "Foto N" se corria). Sin valor = observacion vieja. */
+  fotosRef?: string[];
   creadoEn: string;
   /** El responsable ya subio una correccion desde que se dejo esta observacion — no significa
    * que el aprobador ya la revalido, solo que de su lado ya quedo atendida. Se marca solo al
@@ -338,7 +342,7 @@ export async function listarComentarios(entregableId: string): Promise<Comentari
 }
 
 export async function agregarComentario(
-  entregableId: string, data: { autorId: string; autorNombre: string; texto: string; momento?: string }
+  entregableId: string, data: { autorId: string; autorNombre: string; texto: string; momento?: string; fotosRef?: string[] }
 ): Promise<void> {
   if (esModoDemo) {
     const lista = demoComentarios[entregableId] ?? [];
@@ -351,14 +355,45 @@ export async function agregarComentario(
   });
 }
 
-export async function marcarComentariosCorregidos(entregableId: string): Promise<void> {
+export async function marcarComentariosCorregidos(entregableId: string, soloSinFoto = false): Promise<void> {
   if (esModoDemo) {
     const lista = demoComentarios[entregableId] ?? [];
-    demoComentarios[entregableId] = lista.map((c) => (c.corregido ? c : { ...c, corregido: true }));
+    demoComentarios[entregableId] = lista.map((c) =>
+      c.corregido || (soloSinFoto && (c.fotosRef || c.momento?.startsWith("Foto"))) ? c : { ...c, corregido: true }
+    );
     return;
   }
-  await apiFetch(`/api/db/entregables?id=${encodeURIComponent(entregableId)}&sub=comentarios&action=marcar-corregidos`, {
+  await apiFetch(`/api/db/entregables?id=${encodeURIComponent(entregableId)}&sub=comentarios&action=marcar-corregidos${soloSinFoto ? "&soloSinFoto=1" : ""}`, {
     method: "PATCH",
+  });
+}
+
+/** Ver action `anclar-fotos` en api/db/entregables.ts. */
+export async function anclarFotosComentarios(
+  entregableId: string,
+  data: { anclas?: { comentarioId: string; fotosRef: string[] }[]; reemplazo?: { de: string; a: string } }
+): Promise<void> {
+  if (esModoDemo) {
+    const lista = demoComentarios[entregableId] ?? [];
+    demoComentarios[entregableId] = lista.map((c) => {
+      let out = c;
+      const ancla = data.anclas?.find((a) => a.comentarioId === c.id);
+      if (ancla && !out.fotosRef) out = { ...out, fotosRef: ancla.fotosRef };
+      const rp = data.reemplazo;
+      if (rp && out.fotosRef?.includes(rp.de)) {
+        out = {
+          ...out,
+          fotosRef: out.fotosRef.map((r) => (r === rp.de ? rp.a : r)),
+          corregido: out.fotosRef.length === 1 ? true : out.corregido,
+        };
+      }
+      return out;
+    });
+    return;
+  }
+  await apiFetch(`/api/db/entregables?id=${encodeURIComponent(entregableId)}&sub=comentarios&action=anclar-fotos`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
   });
 }
 

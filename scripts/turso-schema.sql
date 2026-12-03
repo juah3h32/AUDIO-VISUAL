@@ -199,7 +199,8 @@ CREATE TABLE IF NOT EXISTS entregables_comentarios (
   texto TEXT NOT NULL,
   momento TEXT,
   creado_en TEXT NOT NULL,
-  corregido INTEGER NOT NULL DEFAULT 0
+  corregido INTEGER NOT NULL DEFAULT 0,
+  fotos_ref TEXT
 );
 
 CREATE TABLE IF NOT EXISTS salidas (

@@ -24,6 +24,7 @@ import {
   NotebookPen,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   ScrollText,
   SendHorizontal,
@@ -47,6 +48,7 @@ import {
   useAdjuntarMaterialHistorico,
   useAgregarComentario,
   useAgregarVersionAlterna,
+  useAnclarFotosComentarios,
   useAprobarEntregable,
   useAsignarProyectoEntregable,
   useComentarios,
@@ -73,7 +75,7 @@ import { useUsuarios } from "@/hooks/useCatalogos";
 import { VistaPreviaGuion } from "@/components/guiones/VistaPreviaGuion";
 import { DialogoFormateado } from "@/components/guiones/DialogoFormateado";
 import { crearNotificacion } from "@/services/notificacionesService";
-import { driveUrlAPreview } from "@/services/entregablesService";
+import { driveUrlAPreview, type ComentarioEntregable } from "@/services/entregablesService";
 import {
   subirArchivoCentralizado,
   extraerFileIdDrive,
@@ -125,13 +127,36 @@ function parsearMomento(momento: string): number | null {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
-/** Si una observacion de fotografia ("Foto 5" o "Fotos 2, 5, 9") aplica a la foto `numero` (1-based,
- * igual al numerito que se ve en la esquina de cada miniatura) — para filtrar los comentarios
- * que se muestran dentro de la vista ampliada de esa foto en particular. */
-function comentarioAplicaAFoto(momento: string | undefined, numero: number): boolean {
-  if (!momento) return false;
-  const numeros = momento.match(/\d+/g)?.map(Number) ?? [];
-  return numeros.includes(numero);
+/** Identidad estable de una foto: su fileId de Drive (el mismo archivo puede venir con distinto
+ * formato de link), o la URL tal cual si no se reconoce. */
+function claveFoto(url: string): string {
+  return extraerFileIdDrive(url) ?? url;
+}
+
+/** Indices (0-based) en `galeria` de las fotos a las que aplica una observacion. Con `fotosRef`
+ * se buscan por identidad — el numero que se muestra se calcula EN VIVO, asi que borrar,
+ * reordenar o reemplazar fotos ya no deja la observacion apuntando a otra foto (bug: se
+ * guardaba solo "Foto 3" y al borrar la 2 pasaba a señalar a la que antes era la 4).
+ * Observaciones viejas (sin `fotosRef`): numero escrito en `momento`, como antes. */
+function indicesFotosComentario(
+  c: Pick<ComentarioEntregable, "momento" | "fotosRef">,
+  galeria: string[],
+  claves: string[] = galeria.map(claveFoto)
+): number[] {
+  if (c.fotosRef && c.fotosRef.length > 0) {
+    return c.fotosRef
+      .map((r) => claves.indexOf(claveFoto(r)))
+      .filter((i) => i >= 0)
+      .sort((a, b) => a - b);
+  }
+  if (!c.momento) return [];
+  const numeros = c.momento.match(/\d+/g)?.map(Number) ?? [];
+  return numeros.map((n) => n - 1).filter((i) => i >= 0 && i < galeria.length);
+}
+
+function etiquetaFotos(indices: number[]): string {
+  const numeros = indices.map((i) => i + 1);
+  return numeros.length === 1 ? `Foto ${numeros[0]}` : `Fotos ${numeros.join(", ")}`;
 }
 
 /** Clasifica la subida que esta por pasar, comparando contra el estado/fechaEnviado de ANTES
@@ -283,6 +308,15 @@ export function RevisarEntregableDialog({
   const { data: comentarios = [] } = useComentarios(entregable?.id ?? "");
   const agregarComentario = useAgregarComentario(entregable?.id ?? "");
   const marcarComentariosCorregidos = useMarcarComentariosCorregidos(entregable?.id ?? "");
+  const anclarFotos = useAnclarFotosComentarios(entregable?.id ?? "");
+  // Controles de ordenar/borrar fotos ocultos por defecto — antes cada miniatura cargaba 7
+  // botones a la vez y tapaban la foto que se estaba revisando.
+  const [modoEditarGaleria, setModoEditarGaleria] = useState(false);
+  // "Subir correccion" de UNA foto: reemplaza esa foto en su mismo lugar y sus observaciones la
+  // siguen (antes la correccion se agregaba al final como foto nueva, sin relacion con la vieja).
+  const inputReemplazoRef = useRef<HTMLInputElement>(null);
+  const [fotoAReemplazar, setFotoAReemplazar] = useState<string | null>(null);
+  const [reemplazandoFoto, setReemplazandoFoto] = useState(false);
   const marcarFotosParaBorrar = useMarcarFotosParaBorrar();
   const enviarARevision = useEnviarARevision();
   const adjuntarMaterialHistorico = useAdjuntarMaterialHistorico();
@@ -360,6 +394,13 @@ export function RevisarEntregableDialog({
     galeriaFotosRef.current =
       entregable?.fotos ?? (entregable?.urlRevision || entregable?.urlFinal ? [entregable.urlRevision || entregable.urlFinal!] : []);
   }, [entregable?.fotos, entregable?.urlRevision, entregable?.urlFinal]);
+  // La seleccion para comentar guarda POSICIONES — si la galeria cambia de orden/tamaño, se
+  // limpia para no amarrar la observacion a la foto equivocada. Clave por contenido (no por
+  // referencia del arreglo, que cambia en cada polling aunque las fotos sean las mismas).
+  const claveGaleria = (entregable?.fotos ?? []).join("|");
+  useEffect(() => {
+    setFotosComentando([]);
+  }, [claveGaleria]);
 
   useEffect(() => {
     // Flechas del teclado para moverse entre fotos en la vista ampliada, sin tener que buscar
@@ -442,6 +483,12 @@ export function RevisarEntregableDialog({
   // cargados como historico con un solo archivo): se muestran como galeria de una sola foto en
   // vez de quedar vacios.
   const galeriaFotos = entregable.fotos ?? (linkPrincipal ? [linkPrincipal] : []);
+  // Fotos de cada observacion, calculado UNA vez por render (galerias de cientos de fotos).
+  const clavesGaleria = galeriaFotos.map(claveFoto);
+  const fotosPorComentario = new Map(
+    comentarios.map((c) => [c.id, indicesFotosComentario(c, galeriaFotos, clavesGaleria)] as const)
+  );
+  const fotosDe = (c: ComentarioEntregable) => fotosPorComentario.get(c.id) ?? [];
   // El reproductor propio pide el video a `/api/drive-video` con una cuenta de servicio fija,
   // autenticado con la cookie de sesion — no hace falta ningun token aparte.
   const usaPlayerPropio = Boolean(fileIdActual && !errorPlayerPropio && !esImagenUnica && !esFoto);
@@ -716,7 +763,9 @@ export function RevisarEntregableDialog({
         if (!completandoHistorico) {
           if (galeriaFotos.length > 0) {
             try {
-              await marcarComentariosCorregidos.mutateAsync();
+              // Fotos NUEVAS no corrigen observaciones de fotos existentes — esas se corrigen
+              // con "Subir correccion" sobre la foto en cuestion (onReemplazarFoto).
+              await marcarComentariosCorregidos.mutateAsync(true);
             } catch (err) {
               console.error("No se pudieron marcar las observaciones como corregidas:", err);
             }
@@ -824,8 +873,27 @@ export function RevisarEntregableDialog({
     }
   };
 
+  /** Observaciones viejas (solo "Foto N" en `momento`): se amarran a la foto que HOY ocupa ese
+   * numero, ANTES de cambiar el orden de la galeria — si no, al borrar/mover se correrian. */
+  const anclasLegacy = (galeria: string[]) =>
+    comentarios
+      .filter((c) => !c.fotosRef?.length && c.momento && /^Fotos? /.test(c.momento))
+      .map((c) => ({ comentarioId: c.id, fotosRef: indicesFotosComentario(c, galeria).map((i) => galeria[i]) }))
+      .filter((a) => a.fotosRef.length > 0);
+
+  const fijarAnclasLegacy = async (galeria: string[]) => {
+    const anclas = anclasLegacy(galeria);
+    if (anclas.length === 0) return;
+    try {
+      await anclarFotos.mutateAsync({ anclas });
+    } catch (err) {
+      console.error("No se pudieron amarrar las observaciones a sus fotos:", err);
+    }
+  };
+
   const onEliminarFoto = async (url: string) => {
     setErrorFotos(null);
+    await fijarAnclasLegacy(galeriaFotosRef.current);
     // Mismo criterio que onMoverFoto/onEliminarFotosMarcadas: calcular contra `galeriaFotosRef`
     // (no contra `galeriaFotos`, que viene del `entregable` de este render) y actualizar el ref
     // de inmediato — sin esto, borrar dos fotos distintas de un jalon (antes de que la primera
@@ -872,6 +940,7 @@ export function RevisarEntregableDialog({
     const marcadas = fotosParaBorrarRef.current;
     if (marcadas.length === 0) return;
     setErrorFotos(null);
+    await fijarAnclasLegacy(galeriaFotosRef.current);
     // Una sola escritura con el arreglo YA filtrado — si se llamara onEliminarFoto() una vez por
     // cada marcada, cada llamada calcularia su `fotos.filter` contra el MISMO arreglo original
     // (closure sin refrescar entre llamadas) y solo sobreviviria el ultimo intento, perdiendo las
@@ -904,7 +973,79 @@ export function RevisarEntregableDialog({
     const reordenadas = [...actual];
     [reordenadas[indice], reordenadas[destino]] = [reordenadas[destino], reordenadas[indice]];
     galeriaFotosRef.current = reordenadas;
+    void fijarAnclasLegacy(actual);
     guardarFotos.mutate({ id: entregable.id, fotos: reordenadas, comoHistorico: completandoHistorico });
+  };
+
+  /** Subir la correccion de UNA foto: la nueva ocupa el MISMO lugar de la galeria, sus
+   * observaciones pasan a la nueva (marcadas "Corregido" si solo eran de esa foto) y la vieja
+   * va a la papelera de Drive (recuperable 30 dias). */
+  const onReemplazarFoto = async (e: ChangeEvent<HTMLInputElement>) => {
+    const archivo = e.target.files?.[0];
+    e.target.value = "";
+    const vieja = fotoAReemplazar;
+    setFotoAReemplazar(null);
+    if (!archivo || !vieja) return;
+    const indice = galeriaFotosRef.current.indexOf(vieja);
+    if (indice < 0) {
+      setErrorFotos("Esa foto ya no esta en la galeria.");
+      return;
+    }
+    const carpetaIdConocida = entregable.carpetaFotosUrl ? extraerCarpetaIdDrive(entregable.carpetaFotosUrl) : null;
+    setErrorFotos(null);
+    setReemplazandoFoto(true);
+    const tareaId = iniciarTarea(`Correccion foto ${indice + 1}: ${entregable.nombre}`);
+    try {
+      const subida = await subirArchivoCentralizado(archivo, {
+        nombre: `${nombreProyecto ?? "Sin proyecto"} - ${entregable.nombre} (foto ${indice + 1} correccion)`,
+        nombreCarpeta: nombreProyecto ?? "Sin proyecto",
+        subcarpeta: "Fotografias",
+        carpetaIdDestino: carpetaIdConocida ?? undefined,
+        onProgress: (pct) => actualizarProgreso(tareaId, pct),
+      });
+      const nueva = subida.previewUrl;
+      // Anclas legacy contra la galeria de ANTES del cambio, y en la misma llamada el paso de
+      // vieja -> nueva (el servidor aplica las anclas primero).
+      const anclas = anclasLegacy(galeriaFotosRef.current);
+      const nuevaGaleria = galeriaFotosRef.current.map((u) => (u === vieja ? nueva : u));
+      galeriaFotosRef.current = nuevaGaleria;
+      fotosParaBorrarRef.current = fotosParaBorrarRef.current.filter((u) => u !== vieja);
+      await guardarFotos.mutateAsync({
+        id: entregable.id,
+        fotos: nuevaGaleria,
+        comoHistorico: completandoHistorico,
+        carpetaFotosUrl: entregable.carpetaFotosUrl ?? subida.carpetaUrl,
+        ...(completandoHistorico ? {} : { ultimaActividad: calcularUltimaActividad(entregable, usuario.id) }),
+      });
+      try {
+        await anclarFotos.mutateAsync({ anclas, reemplazo: { de: vieja, a: nueva } });
+      } catch (err) {
+        console.error("No se pudieron pasar las observaciones a la foto nueva:", err);
+      }
+      if (!completandoHistorico) {
+        notificarRevisores(`${nombreResponsable} subio la correccion de la foto ${indice + 1} de "${entregable.nombre}".`);
+      }
+      marcarLista(tareaId);
+      const fileIdViejo = extraerFileIdDrive(vieja);
+      if (fileIdViejo) {
+        try {
+          await moverABasuraDrive(fileIdViejo);
+        } catch {
+          // best-effort — la foto vieja ya salio de la galeria.
+        }
+      }
+    } catch (err) {
+      const mensaje = mensajeErrorAuth(err);
+      setErrorFotos(mensaje);
+      marcarError(tareaId, mensaje);
+    } finally {
+      setReemplazandoFoto(false);
+    }
+  };
+
+  const pedirReemplazoFoto = (url: string) => {
+    setFotoAReemplazar(url);
+    inputReemplazoRef.current?.click();
   };
 
   // Backfill para galerias subidas ANTES de que `carpetaFotosUrl` existiera: pide la carpeta del
@@ -1160,11 +1301,15 @@ export function RevisarEntregableDialog({
 
   const onComentar = async () => {
     if (!comentario.trim()) return;
+    const fotosRef = esFoto
+      ? [...fotosComentando].sort((a, b) => a - b).map((i) => galeriaFotos[i]).filter(Boolean)
+      : [];
     await agregarComentario.mutateAsync({
       autorId: usuario.id,
       autorNombre: usuario.nombre,
       texto: comentario,
       ...(momentoAEnviar ? { momento: momentoAEnviar } : {}),
+      ...(fotosRef.length > 0 ? { fotosRef } : {}),
     });
     setComentario("");
     setMomento("");
@@ -1197,11 +1342,13 @@ export function RevisarEntregableDialog({
   const onComentarLightbox = async () => {
     if (!comentarioLightbox.trim() || fotoAmpliadaIndex == null) return;
     const momento = `Foto ${fotoAmpliadaIndex + 1}`;
+    const urlFoto = galeriaFotos[fotoAmpliadaIndex];
     await agregarComentario.mutateAsync({
       autorId: usuario.id,
       autorNombre: usuario.nombre,
       texto: comentarioLightbox,
       momento,
+      ...(urlFoto ? { fotosRef: [urlFoto] } : {}),
     });
     setComentarioLightbox("");
     // Mismo criterio que onComentar() — ver ese comentario para el porque.
@@ -1474,77 +1621,115 @@ export function RevisarEntregableDialog({
   // Galeria ordenada: el numero en la esquina y el orden de la cuadricula SON el orden real
   // (el mismo que se guarda en `fotos`) — mover con las flechas o quitar una foto reescribe el
   // arreglo completo via onMoverFoto/onEliminarFoto.
+  const totalConObservacionPendiente = galeriaFotos.filter((_, i) =>
+    comentarios.some((c) => !c.corregido && fotosDe(c).includes(i))
+  ).length;
+
   const bloqueGaleriaFotos = (
     <div
       className={cn(
         "flex flex-col gap-3",
-        // Ancho EXPLICITO (no min/max sueltos) — el dialogo (`lg:w-fit` en DialogContent) se
-        // ajusta al ancho real de su contenido, y un grid de 3 columnas adentro de un
-        // contenedor sin ancho propio (`w-fit`/`w-auto`) se encoge a su "min-content" en vez de
-        // usar el espacio que sobra — por eso antes la galeria se veia angosta aunque el
-        // `max-w` permitido fuera enorme (nunca se llegaba a usar). `min(1400px,78vw)` le da una
-        // base real de la cual el grid si deriva columnas anchas, topada para no desbordar en
-        // pantallas chicas.
+        // Ancho EXPLICITO: el dialogo (`lg:w-fit`) se ajusta al contenido; sin esto el grid se
+        // encoge a su min-content.
         layoutLado && "w-full lg:w-[min(1400px,78vw)]"
       )}
     >
-      {entregable.carpetaFotosUrl && (
-        <div className="flex shrink-0 flex-wrap gap-2">
-          <a
-            href={entregable.carpetaFotosUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1.5 rounded-full border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium transition-colors hover:bg-border/60"
-          >
-            <ExternalLink className="h-3.5 w-3.5" /> Ver todas las fotos en Drive
-          </a>
+      <input ref={inputReemplazoRef} type="file" accept="image/*" className="hidden" onChange={onReemplazarFoto} />
+      {/* Barra unica: resumen + Drive + modo editar. Antes eran 3-4 filas de botones sueltos
+          arriba de la galeria. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <span className="mr-auto text-xs text-muted-foreground">
+          {galeriaFotos.length} foto{galeriaFotos.length === 1 ? "" : "s"}
+          {totalConObservacionPendiente > 0 && (
+            <span className="ml-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-400">
+              {totalConObservacionPendiente} por corregir
+            </span>
+          )}
+        </span>
+        {entregable.carpetaFotosUrl ? (
+          <>
+            <a
+              href={entregable.carpetaFotosUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-bg-secondary"
+            >
+              <ExternalLink className="h-3.5 w-3.5" /> Drive
+            </a>
+            <button
+              type="button"
+              onClick={async () => {
+                await navigator.clipboard.writeText(entregable.carpetaFotosUrl!);
+                setCarpetaCopiada(true);
+                setTimeout(() => setCarpetaCopiada(false), 1500);
+              }}
+              className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-bg-secondary"
+            >
+              {carpetaCopiada ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+              {carpetaCopiada ? "Copiado" : "Copiar link"}
+            </button>
+          </>
+        ) : (
+          galeriaFotos.length > 0 && (
+            <button
+              type="button"
+              onClick={onObtenerCarpeta}
+              disabled={resolviendoCarpeta}
+              className="flex items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-bg-secondary disabled:opacity-60"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              {resolviendoCarpeta ? "Buscando..." : "Link de la carpeta"}
+            </button>
+          )
+        )}
+        {puedeEditarMaterial && galeriaFotos.length > 0 && (
           <button
             type="button"
-            onClick={async () => {
-              await navigator.clipboard.writeText(entregable.carpetaFotosUrl!);
-              setCarpetaCopiada(true);
-              setTimeout(() => setCarpetaCopiada(false), 1500);
-            }}
-            className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-bg-secondary"
-          >
-            {carpetaCopiada ? (
-              <>
-                <Check className="h-3.5 w-3.5" /> Copiado
-              </>
-            ) : (
-              <>
-                <Link2 className="h-3.5 w-3.5" /> Compartir carpeta
-              </>
+            onClick={() => setModoEditarGaleria((v) => !v)}
+            className={cn(
+              "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+              modoEditarGaleria
+                ? "border-accent bg-accent text-accent-foreground"
+                : "border-border hover:bg-bg-secondary"
             )}
-          </button>
-        </div>
-      )}
-      {!entregable.carpetaFotosUrl && galeriaFotos.length > 0 && (
-        <div className="shrink-0 space-y-1">
-          <button
-            type="button"
-            onClick={onObtenerCarpeta}
-            disabled={resolviendoCarpeta}
-            className="flex items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-bg-secondary disabled:opacity-60"
+            title="Ordenar, reemplazar o borrar fotos"
           >
-            <ExternalLink className="h-3.5 w-3.5" />
-            {resolviendoCarpeta ? "Buscando la carpeta..." : "Obtener link para compartir todas las fotos"}
+            <Pencil className="h-3.5 w-3.5" /> {modoEditarGaleria ? "Listo" : "Editar fotos"}
           </button>
-          {errorCarpeta && <p className="text-xs text-destructive">{errorCarpeta}</p>}
+        )}
+      </div>
+      {errorCarpeta && <p className="text-xs text-destructive">{errorCarpeta}</p>}
+      {errorFotos && <p className="text-xs text-destructive">{errorFotos}</p>}
+      {reemplazandoFoto && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Subiendo correccion...
+        </p>
+      )}
+      {puedeEditarMaterial && modoEditarGaleria && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md bg-bg-secondary/60 px-3 py-2 text-[11px] text-muted-foreground">
+          <span className="mr-auto">
+            Flechas = mover. <RefreshCw className="inline h-3 w-3" /> = subir correccion (mismo lugar, conserva observaciones). X = marcar para borrar.
+          </span>
+          {fotosParaBorrar.length > 0 && (
+            <button
+              type="button"
+              onClick={onEliminarFotosMarcadas}
+              disabled={guardarFotos.isPending}
+              className="flex shrink-0 items-center gap-1.5 rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {guardarFotos.isPending
+                ? "Eliminando..."
+                : `Eliminar ${fotosParaBorrar.length} marcada${fotosParaBorrar.length > 1 ? "s" : ""}`}
+            </button>
+          )}
         </div>
       )}
-      {puedeEditarMaterial && fotosParaBorrar.length > 0 && (
-        <button
-          type="button"
-          onClick={onEliminarFotosMarcadas}
-          disabled={guardarFotos.isPending}
-          className="flex shrink-0 items-center gap-1.5 self-start rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-          {guardarFotos.isPending
-            ? "Eliminando..."
-            : `Eliminar ${fotosParaBorrar.length} foto${fotosParaBorrar.length > 1 ? "s" : ""} marcada${fotosParaBorrar.length > 1 ? "s" : ""}`}
-        </button>
+      {puedeComentar && !yaResuelto && galeriaFotos.length > 0 && !modoEditarGaleria && (
+        <p className="text-[11px] text-muted-foreground">
+          Toca una foto para verla grande y comentar. Para una misma observacion en varias, usa{" "}
+          <MessageSquarePlus className="inline h-3 w-3" /> en cada una.
+        </p>
       )}
       <div className={cn(layoutLado && "lg:max-h-[68dvh] lg:overflow-y-auto lg:pr-1 scrollbar-thin")}>
       {galeriaFotos.length === 0 ? (
@@ -1553,17 +1738,14 @@ export function RevisarEntregableDialog({
         </p>
       ) : (
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {/* Con al menos una foto ya marcada, un clic en CUALQUIER otra foto la suma a la
-              seleccion (ya no hace falta acertarle al iconito cada vez) — en vez de abrir la
-              vista ampliada, que es lo que hace un clic normal cuando no hay nada marcado
-              todavia. Doble clic SIEMPRE abre la vista ampliada, sea cual sea el modo, como
-              salida rapida sin tener que vaciar la seleccion primero. */}
           {(() => {
-            const modoSeleccion = puedeComentar && !yaResuelto && fotosComentando.length > 0;
+            // Con fotos ya seleccionadas para comentar, un clic suma/quita de la seleccion en vez
+            // de abrir la vista grande. Doble clic SIEMPRE abre la vista grande.
+            const modoSeleccion = puedeComentar && !yaResuelto && fotosComentando.length > 0 && !modoEditarGaleria;
             return galeriaFotos.map((url, i) => {
-            const totalComentariosFoto = comentarios.filter((c) =>
-              comentarioAplicaAFoto(c.momento, i + 1)
-            ).length;
+            const comentariosFoto = comentarios.filter((c) => fotosDe(c).includes(i));
+            const totalComentariosFoto = comentariosFoto.length;
+            const pendientesFoto = comentariosFoto.filter((c) => !c.corregido).length;
             const seleccionada = fotosComentando.includes(i);
             const marcadaParaBorrar = fotosParaBorrar.includes(url);
             return (
@@ -1575,7 +1757,9 @@ export function RevisarEntregableDialog({
                   ? "ring-2 ring-destructive"
                   : seleccionada
                     ? "ring-2 ring-accent"
-                    : "ring-border hover:shadow-lg hover:shadow-black/10 hover:ring-text-primary/25"
+                    : pendientesFoto > 0
+                      ? "ring-2 ring-amber-500/70"
+                      : "ring-border hover:shadow-lg hover:shadow-black/10 hover:ring-text-primary/25"
               )}
             >
               <button
@@ -1591,7 +1775,7 @@ export function RevisarEntregableDialog({
                 }}
                 onDoubleClick={() => setFotoAmpliadaIndex(i)}
                 className="block w-full"
-                title={modoSeleccion ? "Clic para sumar/quitar de la seleccion — doble clic para ver" : undefined}
+                title={modoSeleccion ? "Clic para sumar/quitar de la seleccion — doble clic para ver" : "Ver y comentar"}
               >
                 <MiniaturaVideo
                   url={url}
@@ -1602,45 +1786,19 @@ export function RevisarEntregableDialog({
               <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/60 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
                 {i + 1}
               </span>
-              {puedeEditarMaterial && (
-                // Triage "guardar/borrar": siempre visibles (no solo en hover) para poder ver de
-                // un vistazo el estado de toda la sesion. Mutuamente excluyentes — tocar uno
-                // apaga el otro.
-                <div className="absolute left-2 top-10 flex flex-col gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onAlternarParaBorrar(url, false)}
-                    className={cn(
-                      "flex h-7 w-7 items-center justify-center rounded-full backdrop-blur-sm transition-colors",
-                      !marcadaParaBorrar
-                        ? "bg-green-500/90 text-white"
-                        : "bg-black/50 text-white/70 hover:bg-black/75"
-                    )}
-                    title="Esta foto esta bien (mantener)"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAlternarParaBorrar(url, true)}
-                    className={cn(
-                      "flex h-7 w-7 items-center justify-center rounded-full backdrop-blur-sm transition-colors",
-                      marcadaParaBorrar
-                        ? "bg-destructive text-destructive-foreground"
-                        : "bg-black/50 text-white/70 hover:bg-black/75"
-                    )}
-                    title="Marcar para borrar"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-              {totalComentariosFoto > 0 && (
-                <span className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
-                  <MessageSquarePlus className="h-3 w-3" /> {totalComentariosFoto}
+              {totalComentariosFoto > 0 && !modoEditarGaleria && (
+                <span
+                  className={cn(
+                    "pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium backdrop-blur-sm",
+                    pendientesFoto > 0 ? "bg-amber-500/90 text-black" : "bg-green-600/90 text-white"
+                  )}
+                  title={pendientesFoto > 0 ? `${pendientesFoto} observacion(es) por corregir` : "Observaciones corregidas"}
+                >
+                  {pendientesFoto > 0 ? <MessageSquarePlus className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
+                  {pendientesFoto > 0 ? pendientesFoto : totalComentariosFoto}
                 </span>
               )}
-              {puedeComentar && !yaResuelto && (
+              {puedeComentar && !yaResuelto && !modoEditarGaleria && (
                 <button
                   type="button"
                   onClick={() =>
@@ -1654,43 +1812,56 @@ export function RevisarEntregableDialog({
                       ? "bg-accent text-accent-foreground"
                       : "bg-black/50 text-white hover:bg-black/75"
                   )}
-                  title="Marcar esta foto para comentar (toca varias para amarrar la misma observacion a todas)"
+                  title="Seleccionar para una observacion (puedes elegir varias)"
                 >
                   <MessageSquarePlus className="h-4 w-4" />
                 </button>
               )}
-              {puedeEditarMaterial && (
-                // Siempre visibles — no solo en hover (igual que el icono de comentar arriba):
-                // en touch no hay hover persistente, y mover/borrar no tenia NINGUN otro modo de
-                // llegar a estos controles en celular.
-                <div className="absolute bottom-2 right-2 flex gap-1.5">
+              {puedeEditarMaterial && modoEditarGaleria && (
+                <>
                   <button
                     type="button"
-                    onClick={() => onMoverFoto(i, -1)}
-                    disabled={i === 0}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/75 disabled:opacity-30"
-                    title="Mover antes"
+                    onClick={() => onAlternarParaBorrar(url, !marcadaParaBorrar)}
+                    className={cn(
+                      "absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full backdrop-blur-sm transition-colors",
+                      marcadaParaBorrar
+                        ? "bg-destructive text-destructive-foreground"
+                        : "bg-black/50 text-white hover:bg-black/75"
+                    )}
+                    title={marcadaParaBorrar ? "Desmarcar" : "Marcar para borrar"}
                   >
-                    <ArrowLeftCircle className="h-4 w-4" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onMoverFoto(i, 1)}
-                    disabled={i === galeriaFotos.length - 1}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/75 disabled:opacity-30"
-                    title="Mover despues"
-                  >
-                    <ArrowRightCircle className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onEliminarFoto(url)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-destructive"
-                    title="Quitar foto"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
+                  <div className="absolute inset-x-1.5 bottom-1.5 flex justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onMoverFoto(i, -1)}
+                      disabled={i === 0}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 disabled:opacity-30"
+                      title="Mover antes"
+                    >
+                      <ArrowLeftCircle className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => pedirReemplazoFoto(url)}
+                      disabled={reemplazandoFoto}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 disabled:opacity-30"
+                      title="Subir correccion de esta foto (mismo lugar, conserva observaciones)"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onMoverFoto(i, 1)}
+                      disabled={i === galeriaFotos.length - 1}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 disabled:opacity-30"
+                      title="Mover despues"
+                    >
+                      <ArrowRightCircle className="h-4 w-4" />
+                    </button>
+                  </div>
+                </>
               )}
             </div>
             );
@@ -1733,7 +1904,6 @@ export function RevisarEntregableDialog({
           </Button>
         )}
       </div>
-      {errorFotos && <p className="text-xs text-destructive">{errorFotos}</p>}
     </div>
   );
 
@@ -2518,6 +2688,8 @@ export function RevisarEntregableDialog({
           {comentariosOrdenados.map((c) => {
             const segundosMomento = !esFoto && c.momento ? parsearMomento(c.momento) : null;
             const puedeSaltar = segundosMomento != null && usaPlayerPropio;
+            const indicesFoto = esFoto ? fotosDe(c) : [];
+            const fotoBorrada = esFoto && Boolean(c.fotosRef?.length) && indicesFoto.length === 0;
             return (
             <div key={c.id} className="flex items-start gap-2.5">
               <Avatar className="h-7 w-7 shrink-0">
@@ -2526,7 +2698,22 @@ export function RevisarEntregableDialog({
               <div className="min-w-0 flex-1 rounded-lg rounded-tl-none bg-card p-2.5 shadow-card dark:bg-bg-secondary">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs font-semibold">{c.autorNombre}</span>
-                  {c.momento && (
+                  {esFoto ? (
+                    indicesFoto.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setFotoAmpliadaIndex(indicesFoto[0])}
+                        className="flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-text-primary hover:bg-accent/25"
+                        title="Ver esta foto"
+                      >
+                        <ImageIcon className="h-3 w-3" /> {etiquetaFotos(indicesFoto)}
+                      </button>
+                    ) : fotoBorrada ? (
+                      <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        <ImageIcon className="h-3 w-3" /> Foto quitada
+                      </span>
+                    ) : null
+                  ) : c.momento && (
                     puedeSaltar ? (
                       <button
                         type="button"
@@ -2712,7 +2899,9 @@ export function RevisarEntregableDialog({
   const fotoAmpliadaUrl = fotoAmpliadaIndex != null ? galeriaFotos[fotoAmpliadaIndex] : null;
   const fotoAmpliadaFileId = fotoAmpliadaUrl ? extraerFileIdDrive(fotoAmpliadaUrl) : null;
   const comentariosDeFotoAmpliada =
-    fotoAmpliadaIndex != null ? comentarios.filter((c) => comentarioAplicaAFoto(c.momento, fotoAmpliadaIndex + 1)) : [];
+    fotoAmpliadaIndex != null
+      ? comentarios.filter((c) => fotosDe(c).includes(fotoAmpliadaIndex))
+      : [];
 
   return (
     <>
@@ -3018,14 +3207,44 @@ export function RevisarEntregableDialog({
                 <span className="pointer-events-auto rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur-sm">
                   {fotoAmpliadaIndex! + 1} / {galeriaFotos.length}
                 </span>
-                <a
-                  href={fotoAmpliadaUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur-sm transition-colors hover:bg-black/70"
-                >
-                  <ExternalLink className="h-3 w-3" /> Abrir en Drive
-                </a>
+                <div className="pointer-events-auto mr-10 flex items-center gap-1.5">
+                  {puedeEditarMaterial && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => pedirReemplazoFoto(fotoAmpliadaUrl)}
+                        disabled={reemplazandoFoto}
+                        className="flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-foreground transition-opacity hover:brightness-95 disabled:opacity-50"
+                        title="Reemplaza esta foto en el mismo lugar; sus observaciones pasan a la nueva"
+                      >
+                        {reemplazandoFoto ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                        {reemplazandoFoto ? "Subiendo..." : "Subir correccion"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!window.confirm(`Quitar la foto ${fotoAmpliadaIndex! + 1} de la galeria?`)) return;
+                          const url = fotoAmpliadaUrl;
+                          setFotoAmpliadaIndex(null);
+                          void onEliminarFoto(url);
+                        }}
+                        className="flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur-sm transition-colors hover:bg-destructive"
+                        title="Quitar foto"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </>
+                  )}
+                  <a
+                    href={fotoAmpliadaUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur-sm transition-colors hover:bg-black/70"
+                    title="Abrir en Drive"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
               </div>
 
               {/* Siempre visibles — no solo en hover (igual que la barra superior): en touch no
@@ -3060,7 +3279,7 @@ export function RevisarEntregableDialog({
                 parte del mismo sistema, no como un cuadro de chat aparte. */}
             <div className="min-h-0 shrink-0 space-y-3 border-t border-white/10 bg-white/[0.03] p-3.5">
               {comentariosDeFotoAmpliada.length > 0 && (
-                <div className="max-h-32 space-y-2.5 overflow-y-auto pr-1 scrollbar-thin">
+                <div className="max-h-48 space-y-2.5 overflow-y-auto pr-1 scrollbar-thin">
                   {comentariosDeFotoAmpliada.map((c) => (
                     <div key={c.id} className="flex items-start gap-2">
                       <Avatar className="h-6 w-6 shrink-0">
