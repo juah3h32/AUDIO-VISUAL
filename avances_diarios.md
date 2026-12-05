@@ -141,6 +141,9 @@ Que hice:
 
 Evidencia: `npm run lint` OK, `lint:api` OK, `vite build` OK.
 
+Deploy: dpl_9FZpmBc9DKePG6Uh8D6njty9sH73 (READY, control-go.vercel.app) — incluye 40f8121 + ae53f7b.
+
 Pendiente: probar en prod con sesion real.
 
 Semaforo: Verde.
+- Zona arrastrar y soltar (`src/components/ZonaArrastre.tsx`) al subir material: video/diseño/captura, fotos (multiple) y carga historica. Filtra por tipo, avisa descartados. Biblioteca ya la tenia.

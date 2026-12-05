@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from "react";
+import { ZonaArrastre, eventoDeArchivos } from "@/components/ZonaArrastre";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -271,13 +272,12 @@ export function CargarEntregableHistoricoDialog() {
               className="hidden"
               onChange={onSeleccionarArchivo}
             />
-            <Button
-              type="button"
-              className="w-full"
+            <ZonaArrastre
+              accept={esDiseno ? "image/*,.pdf,.ai,.psd,.fig,.sketch,.eps" : esFoto ? "image/*" : "video/*"}
               onClick={() => inputArchivoRef.current?.click()}
+              onArchivos={(archivos) => void onSeleccionarArchivo(eventoDeArchivos(archivos))}
               disabled={subiendo}
             >
-              <Upload className="h-4 w-4" />
               {subiendo
                 ? `Subiendo... ${progreso}%`
                 : esDiseno
@@ -285,7 +285,7 @@ export function CargarEntregableHistoricoDialog() {
                   : esFoto
                     ? "Subir fotografia a Drive"
                     : "Subir video a Drive"}
-            </Button>
+            </ZonaArrastre>
             {watch("urlFinal") && (
               <p className="truncate text-xs text-muted-foreground">Cargado: {watch("urlFinal")}</p>
             )}

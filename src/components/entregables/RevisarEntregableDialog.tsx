@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { ZonaArrastre, eventoDeArchivos } from "@/components/ZonaArrastre";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
 import {
@@ -1902,19 +1903,21 @@ export function RevisarEntregableDialog({
         onChange={onSeleccionarFotos}
       />
       <div className="flex gap-1.5">
-        <Button
-          type="button"
-          className="flex-1"
-          onClick={() => inputFotosRef.current?.click()}
-          disabled={subiendoFotos}
-        >
-          <Upload className="h-4 w-4" />
-          {subiendoFotos && progresoFotos
-            ? `Subiendo foto ${progresoFotos.actual}/${progresoFotos.total}... ${progresoFotos.pct}%`
-            : galeriaFotos.length > 0
-              ? "Agregar mas fotos"
-              : "Subir fotografias a Drive"}
-        </Button>
+        <div className="min-w-0 flex-1">
+          <ZonaArrastre
+            accept="image/*"
+            multiple
+            onClick={() => inputFotosRef.current?.click()}
+            onArchivos={(archivos) => void onSeleccionarFotos(eventoDeArchivos(archivos))}
+            disabled={subiendoFotos}
+          >
+            {subiendoFotos && progresoFotos
+              ? `Subiendo foto ${progresoFotos.actual}/${progresoFotos.total}... ${progresoFotos.pct}%`
+              : galeriaFotos.length > 0
+                ? "Agregar mas fotos"
+                : "Subir fotografias a Drive"}
+          </ZonaArrastre>
+        </div>
         {subiendoFotos && (
           <Button type="button" variant="outline" onClick={onDetenerSubidaFotos} title="Se detiene al terminar la foto actual">
             Detener
@@ -2014,13 +2017,12 @@ export function RevisarEntregableDialog({
         className="hidden"
         onChange={onSeleccionarArchivo}
       />
-      <Button
-        type="button"
-        className="w-full"
+      <ZonaArrastre
+        accept={esPaginaWeb ? "image/*" : esDiseno ? "image/*,.pdf,.ai,.psd,.fig,.sketch,.eps" : "video/*"}
         onClick={() => inputArchivoRef.current?.click()}
+        onArchivos={(archivos) => void onSeleccionarArchivo(eventoDeArchivos(archivos))}
         disabled={subiendo}
       >
-        <Upload className="h-4 w-4" />
         {subiendo
           ? `Subiendo... ${progreso}%`
           : esDiseno
@@ -2028,7 +2030,7 @@ export function RevisarEntregableDialog({
             : esPaginaWeb
               ? "Subir captura a Drive"
               : "Subir video a Drive"}
-      </Button>
+      </ZonaArrastre>
       {errorSubida && <p className="text-xs text-destructive">{errorSubida}</p>}
     </div>
   );
