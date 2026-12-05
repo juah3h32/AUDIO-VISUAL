@@ -108,3 +108,39 @@ Semaforo: Verde.
 - Orden por fecha: al subir, cada archivo va a .../<año>/<MM MES> segun su fecha de grabacion (lastModified), o mes manual para todos. Drive guarda esa fecha como modifiedTime. Tarjetas con etiqueta Nuevo (<=60 dias) / N+ años (>=365).
 - Ordenar material viejo: boton "Ordenar esta carpeta" (dentro de una division, superadmin/lider). Servidor recorre la division (salta Videos/Fotos/Diseños/Documentos), propone destino por extension + nombre de camara (C0001, DSC...) + pistas en ruta (EDITADO, RAW, MAQUINARIA, PERSONAL...) + año/mes (EXIF foto o fecha mas vieja creado/modificado). Usuario revisa, desmarca, mueve en lotes de 15. No borra; carpetas viejas quedan vacias. Conector Drive de Claude no puede mover (canMoveItemWithinDrive=false) -> por eso via app con cuenta central. maxDuration biblioteca 60s.
 - Subcarpetas dentro de la Biblioteca ahora como tarjetas grandes (igual que inicio): numero grande si lo tiene (ej. 08 AGOSTO), icono por tipo (Videos, Fotos, Diseños, Documentos).
+
+## 2026-12-03 (Jue) — Fotos: observaciones amarradas a la foto + galeria limpia
+
+Que hice:
+- Bug: observacion guardaba solo "Foto N". Borrar/mover foto = numero corrido, observacion apuntaba a otra foto. Correccion subida iba al final, sin relacion con la vieja; ademas marcaba TODAS las observaciones como corregidas.
+- Fix: columna `entregables_comentarios.fotos_ref` (URL de la foto). Numero calculado en vivo. Foto quitada = badge "Foto quitada". Observaciones viejas se amarran a su foto antes de borrar/mover/reemplazar (`action=anclar-fotos`).
+- Nuevo "Subir correccion" (vista grande o modo Editar): reemplaza la foto en su mismo lugar, observaciones pasan a la nueva y quedan Corregido (solo las de esa foto). Vieja a papelera Drive.
+- Agregar fotos nuevas ya solo marca corregidas observaciones generales (`soloSinFoto=1`).
+- UI galeria: barra unica (n fotos, "N por corregir", Drive, Copiar link, Editar fotos). Miniatura: numero + contador (ambar pendiente / verde corregido) + boton comentar. Flechas/correccion/borrar solo en modo "Editar fotos". Tocar foto = vista grande con comentarios. Badge de observacion abre la foto.
+- Migracion corrida en Turso prod: `scripts/migrar-agregar-fotos-ref.mjs` (ADD COLUMN, no destructivo).
+
+Evidencia: commit 40f8121 (local). `npm run lint` OK, `lint:api` OK, `vite build` OK. Sin prueba con sesion real.
+
+Pendiente: push a vercel-repo + `vercel deploy --prod` (push denegado por permisos en sesion). Probar en prod: borrar foto con observacion, subir correccion.
+
+% MVP: sin cambio.
+
+Bloqueo: deploy pendiente de autorizacion.
+
+Semaforo: Verde.
+
+## 2026-12-05 (Sab) — Fotos (deploy fix) + videos por mes/fecha de correccion
+
+Que hice:
+- Reporte usuario: observacion de foto se corria al borrar otra. Causa: fix 40f8121 nunca desplegado (prod seguia en 5c8ddd2). Se despliega ahora.
+- Endurecido: servidor compara foto por fileId (no string exacto) al pasar observaciones a la correccion.
+- Bug nuevo: vista ampliada seguia por indice; si galeria cambiaba (polling) la observacion caia en otra foto. Ahora sigue la URL; si la foto se borro, cierra.
+- Bug videos: Kanban filtraba por `fechaEntregado ?? fechaAprobado ?? fechaCompromiso`. Video corregido y re-subido conservaba fecha vieja -> no salia en semana de correccion. Ahora fecha = la mas reciente (ultimaActividad/envio/aprobado/entregado). Helper `fechaActividadEntregable` en `src/lib/periodo.ts`, usado tambien en Archivos.
+- Trabajo activo (pendiente/proceso/revision/correcciones) ya no se oculta en periodo actual.
+- Default "Este mes" (antes "Esta semana"). Agrupado por mes, no por semana.
+
+Evidencia: `npm run lint` OK, `lint:api` OK, `vite build` OK.
+
+Pendiente: probar en prod con sesion real.
+
+Semaforo: Verde.

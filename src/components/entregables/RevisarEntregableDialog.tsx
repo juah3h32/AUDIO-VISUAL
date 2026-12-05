@@ -401,6 +401,23 @@ export function RevisarEntregableDialog({
   useEffect(() => {
     setFotosComentando([]);
   }, [claveGaleria]);
+  // Vista ampliada: se sigue a la FOTO (URL), no a la posicion. Si otra persona borra/mueve
+  // fotos mientras esta abierta, el indice se recalcula; si la foto ya no esta, se cierra —
+  // antes el indice quedaba fijo y la observacion se guardaba en la foto que cayo en ese lugar.
+  const urlAmpliadaRef = useRef<string | null>(null);
+  useEffect(() => {
+    const galeria = galeriaFotosRef.current;
+    const url = urlAmpliadaRef.current;
+    if (fotoAmpliadaIndex == null || !url) return;
+    if (galeria[fotoAmpliadaIndex] === url) return;
+    const nuevo = galeria.indexOf(url);
+    setFotoAmpliadaIndex(nuevo >= 0 ? nuevo : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claveGaleria]);
+  useEffect(() => {
+    urlAmpliadaRef.current = fotoAmpliadaIndex != null ? galeriaFotosRef.current[fotoAmpliadaIndex] ?? null : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fotoAmpliadaIndex]);
 
   useEffect(() => {
     // Flechas del teclado para moverse entre fotos en la vista ampliada, sin tener que buscar

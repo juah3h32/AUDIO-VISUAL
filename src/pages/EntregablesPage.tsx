@@ -9,7 +9,7 @@ import { useUsuarios } from "@/hooks/useCatalogos";
 import { useGuiones } from "@/hooks/useGuiones";
 import { useAuth } from "@/context/AuthContext";
 import { puedeAprobarEntregables, puedeAsignarEntregables } from "@/lib/roles";
-import { aFecha, inicioDeSemana } from "@/lib/periodo";
+import { fechaActividadEntregable, inicioDeSemana } from "@/lib/periodo";
 import {
   CATEGORIA_CONTENIDO_LABELS,
   ESTADO_ENTREGABLE_BADGE,
@@ -38,26 +38,22 @@ import { ErrorState } from "@/components/ui/error-state";
 import { PageHeader } from "@/components/layout/PageHeader";
 import type { Entregable, EstadoEntregable, EstadoGuion } from "@/types";
 
-/** Fecha real a usar para ordenar/agrupar un entregable — la de cuando paso lo que paso
- * (se entrego, se aprobo) y si no hay ninguna todavia, la de compromiso. */
-function fechaDeOrden(e: Entregable): string {
-  return e.fechaEntregado ?? e.fechaAprobado ?? e.fechaCompromiso;
+const ESTADOS_ACTIVOS: EstadoEntregable[] = ["pendiente", "en_proceso", "en_revision", "correcciones"];
+
+const fechaDeOrden = fechaActividadEntregable;
+
+function etiquetaMes(inicio: Date): string {
+  const txt = inicio.toLocaleDateString("es-MX", { month: "long", year: "numeric" });
+  return txt.charAt(0).toUpperCase() + txt.slice(1);
 }
 
-function etiquetaSemana(inicio: Date): string {
-  const fin = new Date(inicio);
-  fin.setDate(fin.getDate() + 6);
-  const fmt = (d: Date) => d.toLocaleDateString("es-MX", { day: "numeric", month: "short" });
-  return `${fmt(inicio)} – ${fmt(fin)}`;
-}
-
-type FiltroPeriodoEntregables = "semana" | "semana_pasada" | "mes" | "mes_pasado" | "todos";
+type FiltroPeriodoEntregables = "mes" | "mes_pasado" | "semana" | "semana_pasada" | "todos";
 
 const FILTRO_PERIODO_LABELS: Record<FiltroPeriodoEntregables, string> = {
-  semana: "Esta semana",
-  semana_pasada: "Semana pasada",
   mes: "Este mes",
   mes_pasado: "Mes pasado",
+  semana: "Esta semana",
+  semana_pasada: "Semana pasada",
   todos: "Todo",
 };
 
@@ -67,13 +63,14 @@ function inicioSemanaConOffset(ahora: Date, semanasAtras: number): Date {
   return inicioDeSemana(base);
 }
 
-/** Lo aprobado/entregado se acumula mes tras mes (sobre todo con historico cargado) — sin esto
- * la vista siempre muestra TODO desde el inicio de los tiempos. Pendiente/en proceso/en
- * revision/correcciones nunca se filtran por fecha: es trabajo activo, nunca debe desaparecer
- * de la vista solo porque su fecha compromiso cae fuera de la semana/mes elegido. */
+/** Lo aprobado/entregado se acumula mes tras mes — se filtra por su fecha mas reciente.
+ * Trabajo activo (pendiente/en proceso/en revision/correcciones) NUNCA desaparece en el periodo
+ * actual ("Este mes"/"Esta semana"): antes se filtraba igual que lo terminado y un video en
+ * correcciones con compromiso de otra semana se "perdia". En periodos pasados se filtra por fecha. */
 function coincideFiltroPeriodo(e: Entregable, filtro: FiltroPeriodoEntregables, ahora: Date): boolean {
   if (filtro === "todos") return true;
-  const fecha = aFecha(fechaDeOrden(e));
+  if ((filtro === "mes" || filtro === "semana") && ESTADOS_ACTIVOS.includes(e.estado)) return true;
+  const fecha = fechaDeOrden(e);
   if (filtro === "semana" || filtro === "semana_pasada") {
     const inicio = inicioSemanaConOffset(ahora, filtro === "semana" ? 0 : 1);
     const fin = new Date(inicio);
@@ -85,19 +82,19 @@ function coincideFiltroPeriodo(e: Entregable, filtro: FiltroPeriodoEntregables, 
   return fecha.getFullYear() === base.getFullYear() && fecha.getMonth() === base.getMonth();
 }
 
-/** Con pocos entregables (pendiente/en proceso/revision) esto da un solo grupo — no estorba.
- * Con muchos (aprobado/entregado acumulado de meses) parte la columna en semanas, mas reciente
- * primero, para que no sea una sola lista larguisima de tarjetas minusculas. */
-function agruparPorSemana(items: Entregable[]) {
+/** Agrupa por MES (mas reciente primero) — por semana se partia demasiado y se perdian
+ * tarjetas entre grupos. Dentro del grupo el orden sigue siendo por prioridad. */
+function agruparPorMes(items: Entregable[]) {
   const grupos = new Map<number, Entregable[]>();
   items.forEach((e) => {
-    const inicio = inicioDeSemana(aFecha(fechaDeOrden(e))).getTime();
+    const f = fechaDeOrden(e);
+    const inicio = new Date(f.getFullYear(), f.getMonth(), 1).getTime();
     if (!grupos.has(inicio)) grupos.set(inicio, []);
     grupos.get(inicio)!.push(e);
   });
   return [...grupos.entries()]
     .sort(([a], [b]) => b - a)
-    .map(([inicioMs, itemsSemana]) => ({ inicio: new Date(inicioMs), items: itemsSemana }));
+    .map(([inicioMs, itemsMes]) => ({ inicio: new Date(inicioMs), items: itemsMes }));
 }
 
 const COLUMNAS: EstadoEntregable[] = [
@@ -144,7 +141,7 @@ export function EntregablesPage() {
   // de siempre y que parezca que no trajo nada.
   const [searchParams, setSearchParams] = useSearchParams();
   const responsableDeLink = searchParams.get("responsable");
-  const [filtroPeriodo, setFiltroPeriodo] = useState<FiltroPeriodoEntregables>(responsableDeLink ? "todos" : "semana");
+  const [filtroPeriodo, setFiltroPeriodo] = useState<FiltroPeriodoEntregables>(responsableDeLink ? "todos" : "mes");
   const [filtroResponsable, setFiltroResponsable] = useState(responsableDeLink ?? "todos");
   const [filtroProyecto, setFiltroProyecto] = useState("todos");
   // Pruebas de edicion (esDemo) vienen aparte, OCULTAS por default — el backend ya solo las
@@ -350,10 +347,10 @@ export function EntregablesPage() {
                   </Badge>
                 </div>
                 <div className="space-y-5 lg:max-h-[70dvh] lg:overflow-y-auto lg:pr-1 scrollbar-thin">
-                  {agruparPorSemana(itemsDeColumna(estadoActivo)).map(({ inicio, items: itemsSemana }) => (
+                  {agruparPorMes(itemsDeColumna(estadoActivo)).map(({ inicio, items: itemsSemana }) => (
                     <div key={inicio.getTime()}>
                       <p className="sticky top-0 z-10 bg-bg-app py-1 text-xs font-semibold text-muted-foreground">
-                        {etiquetaSemana(inicio)} · {itemsSemana.length}
+                        {etiquetaMes(inicio)} · {itemsSemana.length}
                       </p>
                       <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         {itemsSemana.map((e) => (
@@ -400,7 +397,7 @@ export function EntregablesPage() {
                               <div className="mt-1 flex items-center justify-between gap-2">
                                 <span className="truncate text-xs text-muted-foreground">{nombreDe(e.responsableId)}</span>
                                 <Badge variant="outline" className="shrink-0 text-[10px]">
-                                  {formatFecha(fechaDeOrden(e))}
+                                  {formatFecha(e.fechaEntregado ?? e.fechaAprobado ?? e.fechaCompromiso)}
                                 </Badge>
                               </div>
                             </div>

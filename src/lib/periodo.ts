@@ -1,3 +1,5 @@
+import type { Entregable } from "@/types";
+
 export type Periodo = "semana" | "mes";
 
 /** Lunes de la semana de `ahora` (hora 0) — para que "esta semana" no dependa del dia en que se consulte. */
@@ -56,4 +58,19 @@ export function etiquetaPeriodo(periodo: Periodo, ahora: Date = new Date()): str
   fin.setDate(fin.getDate() + 6);
   const fmt = (d: Date) => d.toLocaleDateString("es-MX", { day: "numeric", month: "short" });
   return `Semana del ${fmt(inicio)} al ${fmt(fin)}`;
+}
+
+/** Fecha real de un entregable para filtrar/agrupar por periodo: la MAS RECIENTE de lo que le
+ * paso (subida/correccion = `ultimaActividad.en`, envio, aprobacion, entrega). Bug: antes se
+ * usaba la de compromiso/entrega anterior — un video corregido y vuelto a subir conservaba la
+ * fecha vieja y NO salia en la semana/mes en que se corrigio. Sin ninguna: compromiso o creacion. */
+export function fechaActividadEntregable(
+  e: Pick<Entregable, "ultimaActividad" | "fechaEnviado" | "fechaAprobado" | "fechaEntregado" | "fechaCompromiso" | "creadoEn">
+): Date {
+  const tiempos = [e.ultimaActividad?.en, e.fechaEnviado, e.fechaAprobado, e.fechaEntregado]
+    .filter((v): v is string => Boolean(v))
+    .map((v) => aFecha(v).getTime())
+    .filter((t) => !Number.isNaN(t) && t > 0);
+  if (tiempos.length > 0) return new Date(Math.max(...tiempos));
+  return aFecha(e.fechaCompromiso || e.creadoEn);
 }

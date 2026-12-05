@@ -24,7 +24,7 @@ import { RevisarEntregableDialog } from "@/components/entregables/RevisarEntrega
 import { MiniaturaVideo } from "@/components/entregables/MiniaturaVideo";
 import { extraerFileIdDrive, moverABasuraDrive } from "@/services/driveService";
 import { ESTADO_ENTREGABLE_BADGE, ESTADO_ENTREGABLE_LABELS, etiquetaEstadoEntregable, CATEGORIA_CONTENIDO_LABELS } from "@/lib/labels";
-import { dentroDelPeriodo, type Periodo } from "@/lib/periodo";
+import { dentroDelPeriodo, fechaActividadEntregable, type Periodo } from "@/lib/periodo";
 import { cn, formatFecha } from "@/lib/utils";
 import type { CategoriaContenido, Entregable, EstadoEntregable } from "@/types";
 
@@ -216,7 +216,7 @@ export function ArchivosPage() {
   // necesita ver en Archivos para poder subirles el material el mismo.
   const referencias = entregables.filter((e) => {
     if (!pasaFiltroEstado(e.estado, filtroEstado)) return false;
-    if (!dentroDelPeriodo(e.fechaEntregado ?? e.creadoEn, filtroPeriodo)) return false;
+    if (!dentroDelPeriodo(fechaActividadEntregable(e), filtroPeriodo)) return false;
     if (!terminoBusqueda) return true;
     const nombreProyecto = proyectoDe(e.proyectoId).toLowerCase();
     return e.nombre.toLowerCase().includes(terminoBusqueda) || nombreProyecto.includes(terminoBusqueda);

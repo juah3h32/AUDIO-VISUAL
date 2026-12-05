@@ -169,6 +169,13 @@ function parseFotosRef(v: unknown): string[] | undefined {
   }
 }
 
+/** Identidad de una foto: fileId de Drive (el mismo archivo puede llegar con distinto formato
+ * de link) o la URL tal cual. Mismo criterio que `claveFoto` del cliente. */
+function claveFoto(url: string): string {
+  const m = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return m ? m[1] : url;
+}
+
 function limpiarFotosRef(v: unknown): string[] | null {
   if (!Array.isArray(v)) return null;
   const limpio = v.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length < 2048).slice(0, 500);
@@ -292,11 +299,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           let refs = actuales ?? anclas.get(comentarioId);
           if (!refs) continue;
           let corregir = false;
-          if (reemplazo && refs.includes(reemplazo.de)) {
+          const claveDe = reemplazo ? claveFoto(reemplazo.de) : null;
+          if (reemplazo && refs.some((r) => claveFoto(r) === claveDe)) {
             // Solo se marca corregida si ESA era su unica foto — una observacion sobre 3 fotos
-            // no queda corregida por arreglar 1.
+            // no queda corregida por arreglar 1. Comparacion por fileId, no por string exacto.
             corregir = refs.length === 1;
-            refs = refs.map((r) => (r === reemplazo.de ? reemplazo.a : r));
+            refs = refs.map((r) => (claveFoto(r) === claveDe ? reemplazo.a : r));
           } else if (actuales) {
             continue;
           }
