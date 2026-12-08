@@ -28,6 +28,11 @@ export function useEliminarProyecto() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => eliminarProyecto(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["proyectos"] }),
+    // Sus entregables/guiones quedan "Sin proyecto" en servidor — refrescarlos tambien.
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["proyectos"] });
+      qc.invalidateQueries({ queryKey: ["entregables"] });
+      qc.invalidateQueries({ queryKey: ["guiones"] });
+    },
   });
 }

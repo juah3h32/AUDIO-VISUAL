@@ -81,7 +81,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (req.method === "DELETE") {
-      await db().execute({ sql: "DELETE FROM proyectos WHERE id = ?", args: [id] });
+      // Borra SOLO el proyecto. Entregables y guiones (y su material en Drive) se conservan:
+      // quedan "Sin proyecto" (proyecto_id = NULL) en vez de apuntar a un id inexistente, que
+      // mostraba "Proyecto eliminado" y mandaba subidas nuevas a una carpeta con ese nombre.
+      await db().batch(
+        [
+          { sql: "UPDATE entregables SET proyecto_id = NULL WHERE proyecto_id = ?", args: [id] },
+          { sql: "UPDATE guiones SET proyecto_id = NULL WHERE proyecto_id = ?", args: [id] },
+          { sql: "DELETE FROM proyectos WHERE id = ?", args: [id] },
+        ],
+        "write"
+      );
       res.status(204).end();
       return;
     }

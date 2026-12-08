@@ -4,7 +4,7 @@
 --
 -- SIN foreign keys reales: Firestore nunca forzo integridad referencial (un entregable puede
 -- seguir apuntando a un proyectoId que ya no existe — ver "Proyecto eliminado" en
--- ArchivosPage.tsx, o el checkbox "dejar huerfanos" al borrar un proyecto en ProyectosPage.tsx).
+-- ArchivosPage.tsx; desde 2026-12-08 borrar proyecto pone proyecto_id = NULL en entregables/guiones).
 -- Ademas Turso via HTTP no mantiene PRAGMA foreign_keys entre llamadas separadas, asi que
 -- declarar REFERENCES no se podria hacer cumplir de todos modos. Los *_id son solo texto libre;
 -- el cascade de comentarios (antes ON DELETE CASCADE) se hace a mano en cada endpoint DELETE.

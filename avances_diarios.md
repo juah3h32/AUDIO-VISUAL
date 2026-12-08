@@ -168,3 +168,4 @@ Semaforo: Verde.
 - Bug: reemplazar diseño final, subir version alterna o fotos sin fondo no regresaba a revision ni registraba fecha/autor. Ahora si. Lider no puede cambiar estado (regla servidor) -> se omite para el. Superadmin completando historico (aprobado/entregado) sigue sin reabrir (por diseño).
 - Commit/push de esta parte: pendiente (permiso denegado).
 - Fotos: toda la burbuja de una observacion abre esa foto en grande (antes solo el chip "Foto N"). Miniatura de la foto en la observacion. Sigue la foto corregida (fotosRef).
+- Proyectos: eliminar = solo el proyecto. Servidor en un batch pone proyecto_id = NULL en entregables y guiones y borra el proyecto (antes quedaban apuntando a id inexistente -> "Proyecto eliminado" y subidas nuevas a carpeta con ese nombre). Quitada casilla que borraba entregables + material. Boton basurero en cada tarjeta (superadmin/lider). Material en Drive no se toca.

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useProyectos, useActualizarProyecto, useEliminarProyecto } from "@/hooks/useProyectos";
-import { useEliminarEntregable } from "@/hooks/useEntregables";
 import { useEntregables, useUsuarios } from "@/hooks/useCatalogos";
 import { useGuiones } from "@/hooks/useGuiones";
 import { useMarcas } from "@/hooks/useMarcas";
@@ -40,24 +39,17 @@ export function ProyectosPage() {
   const { data: marcas = [] } = useMarcas();
   const [seleccionado, setSeleccionado] = useState<Proyecto | null>(null);
   const [aEliminar, setAEliminar] = useState<Proyecto | null>(null);
-  // Por default un entregable ligado se queda huerfano (sin proyecto) al borrar el proyecto —
-  // esta casilla es para cuando de plano ya no se quiere nada de eso tampoco (ej. se cancelo todo
-  // el trabajo), no solo el proyecto.
-  const [tambienEntregables, setTambienEntregables] = useState(false);
+  // Eliminar proyecto = SOLO el proyecto. Antes habia una casilla para borrar tambien sus
+  // entregables (material de Drive incluido) — quitada: el material nunca se borra desde aqui.
   const eliminar = useEliminarProyecto();
-  const eliminarEntregableLigado = useEliminarEntregable();
   const actualizarProyecto = useActualizarProyecto();
 
   const nombreDe = (id: string) => usuarios.find((u) => u.id === id)?.nombre ?? "Usuario eliminado";
 
   const confirmarEliminar = () => {
     if (!aEliminar) return;
-    if (tambienEntregables) {
-      entregables.filter((e) => e.proyectoId === aEliminar.id).forEach((e) => eliminarEntregableLigado.mutate(e.id));
-    }
     eliminar.mutate(aEliminar.id);
     setAEliminar(null);
-    setTambienEntregables(false);
     setSeleccionado(null);
   };
 
@@ -81,9 +73,25 @@ export function ProyectosPage() {
                   <p className="text-[10px] font-semibold text-muted-foreground">{p.folio}</p>
                   <CardTitle className="mt-0.5 truncate text-sm">{p.nombre}</CardTitle>
                 </div>
-                <Badge variant={PRIORIDAD_BADGE[p.prioridad]} className="shrink-0 text-[10px]">
-                  {PRIORIDAD_LABELS[p.prioridad]}
-                </Badge>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Badge variant={PRIORIDAD_BADGE[p.prioridad]} className="text-[10px]">
+                    {PRIORIDAD_LABELS[p.prioridad]}
+                  </Badge>
+                  {puedeCrearProyectos(usuario) && (
+                    <button
+                      type="button"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        setAEliminar(p);
+                      }}
+                      disabled={eliminar.isPending}
+                      title="Eliminar proyecto (el material se conserva)"
+                      className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-destructive dark:hover:bg-red-400/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </CardHeader>
               <CardContent className="space-y-2 p-3 pt-1.5 text-xs">
                 <p className="truncate text-muted-foreground">{p.departamentoSolicitante}</p>
@@ -275,10 +283,7 @@ export function ProyectosPage() {
       <ConfirmDialog
         open={Boolean(aEliminar)}
         onOpenChange={(v) => {
-          if (!v) {
-            setAEliminar(null);
-            setTambienEntregables(false);
-          }
+          if (!v) setAEliminar(null);
         }}
         title={`¿Eliminar el proyecto "${aEliminar?.nombre}"?`}
         description={
@@ -289,29 +294,14 @@ export function ProyectosPage() {
                 const guionesLigados = guiones.filter((g) => g.proyectoId === aEliminar.id).length;
                 if (entregablesLigados.length === 0 && guionesLigados === 0) return null;
                 return (
-                  <div className="space-y-2">
-                    <p>
-                      Tiene {guionesLigados} guion(es) y {entregablesLigados.length} entregable(s) ligados.
-                    </p>
-                    {entregablesLigados.length > 0 && (
-                      <label className="flex items-start gap-2 rounded-md border border-border bg-bg-secondary/40 p-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={tambienEntregables}
-                          onChange={(e) => setTambienEntregables(e.target.checked)}
-                          className="mt-0.5"
-                        />
-                        <span>
-                          Tambien eliminar sus {entregablesLigados.length} entregable(s) (material, galeria de
-                          fotos y observaciones). Sin marcar, se quedan huerfanos (sin proyecto) en vez de
-                          borrarse.
-                        </span>
-                      </label>
-                    )}
-                  </div>
+                  <p className="rounded-md border border-border bg-bg-secondary/40 p-2 text-sm">
+                    Se borra solo el proyecto. Sus {entregablesLigados.length} entregable(s) y {guionesLigados} guion(es)
+                    se conservan con todo su material (videos, fotos, observaciones, archivos en Drive) y quedan
+                    como "Sin proyecto".
+                  </p>
                 );
               })()}
-              <p className="mt-2">Esta accion no se puede deshacer.</p>
+              <p className="mt-2">El proyecto no se puede recuperar.</p>
             </>
           )
         }
