@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Check, Copy, Download, ExternalLink, FileText, Pencil, Star, Trash2 } from "lucide-react";
+import { BotonDescargar } from "@/components/BotonDescargar";
+import { Check, Copy, ExternalLink, FileText, Pencil, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useActualizarMarca } from "@/hooks/useMarcas";
@@ -171,13 +172,12 @@ export function MarcaDetalle({
                             Usar como principal
                           </button>
                         )}
-                        <a
-                          href={`/api/drive-video?id=${encodeURIComponent(a.fileId ?? "")}&download=1&nombre=${encodeURIComponent(a.nombre)}`}
-                          className="flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[10px] font-medium hover:bg-bg-secondary"
-                          title={`Descargar ${a.nombre}`}
-                        >
-                          <Download className="h-3 w-3" /> Descargar
-                        </a>
+                        <BotonDescargar
+                          fileId={a.fileId ?? ""}
+                          nombre={a.nombre}
+                          iconClassName="h-3 w-3"
+                          className="flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[10px] font-medium hover:bg-bg-secondary disabled:opacity-70"
+                        />
                       </div>
                     </div>
                   </div>
@@ -223,13 +223,12 @@ export function MarcaDetalle({
                       />
                     </a>
                     <span className="max-w-[6rem] truncate text-[10px] text-muted-foreground">{a.nombre}</span>
-                    <a
-                      href={`/api/drive-video?id=${encodeURIComponent(a.fileId ?? "")}&download=1&nombre=${encodeURIComponent(a.nombre)}`}
-                      className="flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[10px] font-medium hover:bg-bg-secondary"
-                      title={`Descargar ${a.nombre}`}
-                    >
-                      <Download className="h-3 w-3" /> Descargar
-                    </a>
+                    <BotonDescargar
+                      fileId={a.fileId ?? ""}
+                      nombre={a.nombre}
+                      iconClassName="h-3 w-3"
+                      className="flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[10px] font-medium hover:bg-bg-secondary disabled:opacity-70"
+                    />
                   </div>
                 ))}
             </div>

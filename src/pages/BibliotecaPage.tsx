@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { BotonDescargar } from "@/components/BotonDescargar";
 import { useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronRight,
-  Download,
   ExternalLink,
   FolderTree,
   Wand2,
@@ -36,7 +36,6 @@ import {
   esNativoGoogle,
   listarCarpeta,
   obtenerInfoBiblioteca,
-  urlDescarga,
   type InfoBiblioteca,
   type ItemBiblioteca,
 } from "@/services/bibliotecaService";
@@ -505,13 +504,14 @@ function GridArchivos({
                 </p>
                 <div className="mt-auto flex items-center gap-1 pt-1">
                   {!nativo && (
-                    <a
-                      href={urlDescarga(a)}
+                    <BotonDescargar
+                      fileId={a.id}
+                      nombre={a.nombre}
                       className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-7 flex-1 px-2")}
                       aria-label={`Descargar ${a.nombre}`}
                     >
-                      <Download className="h-3.5 w-3.5" /> Bajar
-                    </a>
+                      Bajar
+                    </BotonDescargar>
                   )}
                   <a
                     href={a.verEnDrive}
@@ -572,9 +572,9 @@ function GridArchivos({
               <a href={viendo.verEnDrive} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
                 <ExternalLink className="h-3.5 w-3.5" /> Drive
               </a>
-              <a href={urlDescarga(viendo)} className={buttonVariants({ size: "sm" })}>
-                <Download className="h-3.5 w-3.5" /> Descargar
-              </a>
+              {!esNativoGoogle(viendo.mimeType) && (
+                <BotonDescargar fileId={viendo.id} nombre={viendo.nombre} className={buttonVariants({ size: "sm" })} />
+              )}
             </div>
           )}
         </DialogContent>

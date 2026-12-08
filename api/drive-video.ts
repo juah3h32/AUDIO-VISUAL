@@ -78,7 +78,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const rangeCliente = req.headers.range;
   const headersDrive: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (esDescarga) {
-    if (typeof rangeCliente === "string") headersDrive.Range = rangeCliente;
+    // Descarga por tramos (ver src/lib/descargarArchivo.ts): el navegador pide pedazos de 16MB
+    // y los junta. Antes se mandaba el archivo COMPLETO en una sola respuesta y un video grande
+    // pasaba los 60s de la funcion -> descarga cortada/archivo roto. Se respeta el rango pedido
+    // con el mismo tope que la reproduccion, por si alguien pide un rango abierto.
+    if (typeof rangeCliente === "string") {
+      const m = /bytes=(\d+)-(\d+)?/.exec(rangeCliente);
+      if (m) {
+        const inicio = Number(m[1]);
+        const fin = m[2] ? Math.min(Number(m[2]), inicio + TRAMO_MAX - 1) : inicio + TRAMO_MAX - 1;
+        headersDrive.Range = `bytes=${inicio}-${fin}`;
+      }
+    }
   } else {
     let inicio = 0;
     let finPedido: number | null = null;
@@ -120,12 +131,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Boton "Descargar" de la community (RevisarEntregableDialog.tsx) — con esto el navegador
   // guarda el archivo en vez de intentar reproducirlo inline, sin salir de la app ni pasar por Drive.
-  if (req.query.download) {
-    const nombreArchivo =
-      typeof req.query.nombre === "string" && req.query.nombre.trim()
-        ? req.query.nombre.replace(/["\r\n]/g, "")
-        : fileId;
-    res.setHeader("Content-Disposition", `attachment; filename="${nombreArchivo}"`);
+  // Nombre solo en el primer tramo (o descarga directa sin Range) — evita una llamada extra a
+  // Drive por cada pedazo de 16MB.
+  const esPrimerTramo = typeof rangeCliente !== "string" || /^bytes=0-/.test(rangeCliente);
+  if (esDescarga && esPrimerTramo) {
+    const nombreArchivo = await nombreConExtension(fileId, token, req.query.nombre, driveRes.headers.get("content-type"));
+    // Bugs anteriores: (1) sin extension -> se guardaba "Video cap 1" sin .mp4 y no abria;
+    // (2) caracteres fuera de latin1 (—, emojis, comillas tipograficas) en el header hacian
+    // que Node tronara (ERR_INVALID_CHAR) -> error 500. Ahora: ASCII de respaldo + UTF-8 (RFC 5987).
+    const ascii = nombreArchivo.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "");
+    res.setHeader("Content-Disposition", `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(nombreArchivo)}`);
+    res.setHeader("X-Archivo-Nombre", encodeURIComponent(nombreArchivo));
   }
 
   // HEAD es solo para diagnostico (ver `diagnosticarProxyDrive` en DriveVideoPlayer.tsx) — no
@@ -148,6 +164,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // La conexion con quien pide el video ya se corto (cerro la pestaña, cambio de pagina a
     // medio cargar) — no hay a quien avisarle del error, solo evitar que truene sin capturar.
   }
+}
+
+const EXT_POR_MIME: Record<string, string> = {
+  "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm", "video/x-msvideo": ".avi",
+  "video/x-matroska": ".mkv", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+  "image/gif": ".gif", "image/heic": ".heic", "application/pdf": ".pdf", "image/vnd.adobe.photoshop": ".psd",
+  "application/postscript": ".ai", "application/zip": ".zip",
+};
+
+/** Nombre pedido (o el de Drive) + extension real del archivo en Drive si le falta. */
+async function nombreConExtension(fileId: string, token: string, pedido: unknown, contentType: string | null): Promise<string> {
+  let nombreDrive = "";
+  let mime = (contentType ?? "").split(";")[0].trim();
+  try {
+    const r = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${fileId}?fields=name,mimeType&supportsAllDrives=true`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (r.ok) {
+      const meta = (await r.json()) as { name?: string; mimeType?: string };
+      nombreDrive = meta.name ?? "";
+      mime = meta.mimeType || mime;
+    }
+  } catch {
+    // sin metadata: se usa lo que haya
+  }
+  const base = (typeof pedido === "string" && pedido.trim() ? pedido : nombreDrive || fileId)
+    .replace(/[\r\n"/\\:*?<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const extDrive = /\.[a-z0-9]{2,5}$/i.exec(nombreDrive)?.[0] ?? EXT_POR_MIME[mime] ?? "";
+  if (!extDrive || base.toLowerCase().endsWith(extDrive.toLowerCase())) return base;
+  return base + extDrive.toLowerCase();
 }
 
 function motivoError(status: number): string {

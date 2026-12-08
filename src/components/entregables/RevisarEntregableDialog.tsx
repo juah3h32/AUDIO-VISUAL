@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { BotonDescargar } from "@/components/BotonDescargar";
 import { ZonaArrastre, eventoDeArchivos } from "@/components/ZonaArrastre";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
@@ -2517,13 +2518,12 @@ export function RevisarEntregableDialog({
                           >
                             <ExternalLink className="h-3 w-3" /> Ver
                           </a>
-                          <a
-                            href={`/api/drive-video?id=${encodeURIComponent(m.fileId ?? "")}&download=1&nombre=${encodeURIComponent(m.nombre)}`}
-                            className="flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 font-medium hover:bg-bg-secondary"
-                            title={`Descargar ${m.nombre}`}
-                          >
-                            <Download className="h-3 w-3" /> Descargar
-                          </a>
+                          <BotonDescargar
+                            fileId={m.fileId ?? ""}
+                            nombre={m.nombre}
+                            iconClassName="h-3 w-3"
+                            className="flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 font-medium hover:bg-bg-secondary disabled:opacity-70"
+                          />
                         </>
                       )}
                       {puedeAsignarEntregables(usuario) && (
@@ -3133,12 +3133,11 @@ export function RevisarEntregableDialog({
                   )}
                 </button>
                 {(entregable.estado === "aprobado" || entregable.estado === "entregado") && (
-                  <a
-                    href={`/api/drive-video?id=${encodeURIComponent(fileIdActual)}&download=1&nombre=${encodeURIComponent(entregable.nombre)}`}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-bg-secondary"
-                  >
-                    <Download className="h-3.5 w-3.5" /> Descargar
-                  </a>
+                  <BotonDescargar
+                    fileId={fileIdActual}
+                    nombre={entregable.nombre}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-bg-secondary disabled:opacity-70"
+                  />
                 )}
               </div>
             )}
