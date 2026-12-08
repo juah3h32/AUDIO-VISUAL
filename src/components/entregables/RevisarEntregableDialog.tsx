@@ -2738,14 +2738,40 @@ export function RevisarEntregableDialog({
               <Avatar className="h-7 w-7 shrink-0">
                 <AvatarFallback className="text-[10px]">{iniciales(c.autorNombre)}</AvatarFallback>
               </Avatar>
-              <div className="min-w-0 flex-1 rounded-lg rounded-tl-none bg-card p-2.5 shadow-card dark:bg-bg-secondary">
+              {/* Observacion de foto: TODA la burbuja (no solo el chip "Foto N") abre esa foto en
+                  grande, con miniatura para reconocerla. Sigue a la foto aunque se haya
+                  reemplazado con "Subir correccion" (fotosRef apunta a la nueva). */}
+              <div
+                {...(indicesFoto.length > 0
+                  ? {
+                      role: "button",
+                      tabIndex: 0,
+                      title: "Ver esta foto",
+                      onClick: () => setFotoAmpliadaIndex(indicesFoto[0]),
+                      onKeyDown: (ev: React.KeyboardEvent) => {
+                        if (ev.key === "Enter" || ev.key === " ") {
+                          ev.preventDefault();
+                          setFotoAmpliadaIndex(indicesFoto[0]);
+                        }
+                      },
+                    }
+                  : {})}
+                className={cn(
+                  "flex min-w-0 flex-1 items-start gap-2 rounded-lg rounded-tl-none bg-card p-2.5 shadow-card dark:bg-bg-secondary",
+                  indicesFoto.length > 0 && "cursor-pointer transition-colors hover:bg-bg-secondary dark:hover:bg-card"
+                )}
+              >
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs font-semibold">{c.autorNombre}</span>
                   {esFoto ? (
                     indicesFoto.length > 0 ? (
                       <button
                         type="button"
-                        onClick={() => setFotoAmpliadaIndex(indicesFoto[0])}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setFotoAmpliadaIndex(indicesFoto[0]);
+                        }}
                         className="flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-text-primary hover:bg-accent/25"
                         title="Ver esta foto"
                       >
@@ -2790,6 +2816,14 @@ export function RevisarEntregableDialog({
                   )}
                 </div>
                 <p className="mt-0.5 text-sm">{c.texto}</p>
+              </div>
+              {indicesFoto.length > 0 && galeriaFotos[indicesFoto[0]] && (
+                <MiniaturaVideo
+                  url={galeriaFotos[indicesFoto[0]]}
+                  className="h-12 w-12 shrink-0 rounded-md"
+                  ocultarPlay
+                />
+              )}
               </div>
             </div>
             );

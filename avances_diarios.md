@@ -167,3 +167,4 @@ Semaforo: Verde.
 - Actividad reciente (superadmin) incluye subidas/correcciones (ultimaActividad).
 - Bug: reemplazar diseño final, subir version alterna o fotos sin fondo no regresaba a revision ni registraba fecha/autor. Ahora si. Lider no puede cambiar estado (regla servidor) -> se omite para el. Superadmin completando historico (aprobado/entregado) sigue sin reabrir (por diseño).
 - Commit/push de esta parte: pendiente (permiso denegado).
+- Fotos: toda la burbuja de una observacion abre esa foto en grande (antes solo el chip "Foto N"). Miniatura de la foto en la observacion. Sigue la foto corregida (fotosRef).
