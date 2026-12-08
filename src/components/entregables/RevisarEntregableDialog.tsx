@@ -448,6 +448,21 @@ export function RevisarEntregableDialog({
   // subir manda de vuelta a revision.
   const completandoHistorico =
     usuario.rol === "superadmin" && (entregable.estado === "aprobado" || entregable.estado === "entregado");
+  /** Material extra cambiado (version alterna, sin fondo) = vuelve a "En revision" con autor/fecha,
+   * para que superadmin/community lo vean arriba. El servidor no deja al lider cambiar estado:
+   * en ese caso se omite. Si falla, el archivo ya quedo subido — solo se registra el error. */
+  const regresarARevisionPorCambio = async () => {
+    if (usuario.rol === "lider_audiovisual" && entregable.estado !== "en_revision") return;
+    try {
+      await enviarARevision.mutateAsync({
+        id: entregable.id,
+        urlRevision: (entregable.urlRevision ?? entregable.urlFinal)!,
+        ultimaActividad: calcularUltimaActividad(entregable, usuario.id),
+      });
+    } catch (err) {
+      console.error("No se pudo regresar a revision:", err);
+    }
+  };
   // Ya no hay nada que corregir — las observaciones de correcciones pasadas ya no aportan,
   // se reemplazan por la info de que ya quedo aprobado/entregado.
   const yaResuelto = entregable.estado === "aprobado" || entregable.estado === "entregado";
@@ -645,10 +660,12 @@ export function RevisarEntregableDialog({
       // Si nadie subio nada arriba en "Subir diseño a Drive" (vista previa principal), este
       // archivo final YA ES el material — sin esto, alguien cargaba los tres archivos finales
       // y el entregable se quedaba "Pendiente" para siempre, porque el estado nunca se movia.
-      if (!entregable.urlRevision && !entregable.urlFinal && !completandoHistorico) {
+      // Cualquier cambio (no solo el primero) regresa a revision con fecha/autor del cambio —
+      // antes reemplazar un archivo final dejaba el estado igual y nadie se enteraba.
+      if (!completandoHistorico && !(usuario.rol === "lider_audiovisual" && entregable.estado !== "en_revision")) {
         await enviarARevision.mutateAsync({
           id: entregable.id,
-          urlRevision: subido.previewUrl,
+          urlRevision: entregable.urlRevision ?? entregable.urlFinal ?? subido.previewUrl,
           ultimaActividad: calcularUltimaActividad(entregable, usuario.id),
         });
         notificarRevisores(`${nombreResponsable} agrego el diseño de "${entregable.nombre}".`);
@@ -714,6 +731,10 @@ export function RevisarEntregableDialog({
         orientacionVideoAlt: entregable.orientacionVideoAlt ?? orientacionAltSugerida,
         comoHistorico: completandoHistorico,
       });
+      // Version alterna nueva/reemplazada = cambio: regresa a revision para llevar control.
+      if (!completandoHistorico && (entregable.urlRevision || entregable.urlFinal)) {
+        await regresarARevisionPorCambio();
+      }
       setSlotActivo("alt");
       marcarLista(tareaId);
       if (!completandoHistorico) {
@@ -841,6 +862,9 @@ export function RevisarEntregableDialog({
         id: entregable.id,
         fotosSinFondo: [...(entregable.fotosSinFondo ?? []), ...nuevas],
       });
+      if (!completandoHistorico && (entregable.urlRevision || entregable.urlFinal)) {
+        await regresarARevisionPorCambio();
+      }
       marcarLista(tareaId);
     } catch (err) {
       const mensaje = mensajeErrorAuth(err);

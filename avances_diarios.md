@@ -163,3 +163,7 @@ Que hice:
 Evidencia: `src/pages/EntregablesPage.tsx`. `npm run lint` OK, `vite build` OK. Sin commit, sin deploy, sin prueba con sesion real.
 
 Semaforo: Verde.
+- Inicio superadmin/lider y community: tarjeta "En revision (n)" compartida. Ultimo cambio arriba, badge tipo (Nuevo/Correccion subida/Actualizacion), quien y hace cuanto, borde si <24h, click abre el entregable. Antes community veia 6 sin orden; superadmin no la tenia.
+- Actividad reciente (superadmin) incluye subidas/correcciones (ultimaActividad).
+- Bug: reemplazar diseño final, subir version alterna o fotos sin fondo no regresaba a revision ni registraba fecha/autor. Ahora si. Lider no puede cambiar estado (regla servidor) -> se omite para el. Superadmin completando historico (aprobado/entregado) sigue sin reabrir (por diseño).
+- Commit/push de esta parte: pendiente (permiso denegado).

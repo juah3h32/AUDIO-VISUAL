@@ -63,10 +63,12 @@ import {
   ACCION_ENTREGA_LABELS,
   PRIORIDAD_LABELS,
   PRIORIDAD_BADGE,
+  ULTIMA_ACTIVIDAD_BADGE,
+  ULTIMA_ACTIVIDAD_LABELS,
   compararPorPrioridad,
 } from "@/lib/labels";
-import { formatFecha } from "@/lib/utils";
-import { aFecha, inicioDeSemana } from "@/lib/periodo";
+import { cn, formatFecha } from "@/lib/utils";
+import { aFecha, fechaActividadEntregable, inicioDeSemana } from "@/lib/periodo";
 import {
   cumplidosPorMes,
   estaAtrasado,
@@ -220,6 +222,79 @@ function FraseDelDiaSeccion({ frase }: { frase: string }) {
   );
 }
 
+/** Videos/material en revision — misma tarjeta en Inicio de superadmin/lider y de community.
+ * Lo ultimo subido/corregido arriba, con quien y cuando, para llevar control de cada cambio.
+ * Antes community veia 6 en orden de base de datos (sin fecha) y superadmin no lo veia. */
+function VideosEnRevision({
+  entregables,
+  nombreDe,
+  proyectoDe,
+  onAbrir,
+  onVerTodos,
+}: {
+  entregables: Entregable[];
+  nombreDe: (id: string) => string;
+  proyectoDe: (id: string | undefined) => string | undefined;
+  onAbrir: (id: string) => void;
+  onVerTodos: () => void;
+}) {
+  const ahora = Date.now();
+  const items = entregables
+    .filter((e) => e.estado === "en_revision" && !e.esDemo)
+    .sort((a, b) => fechaActividadEntregable(b).getTime() - fechaActividadEntregable(a).getTime());
+  if (items.length === 0) return null;
+  const MAX = 8;
+  return (
+    <Card>
+      <CardHeader>
+        <TituloSeccion icon={Film}>En revisión ({items.length})</TituloSeccion>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {items.slice(0, MAX).map((e) => {
+          const fecha = fechaActividadEntregable(e);
+          const dif = ahora - fecha.getTime();
+          const reciente = dif >= 0 && dif < 24 * 60 * 60 * 1000;
+          const proyecto = proyectoDe(e.proyectoId);
+          return (
+            <button
+              key={e.id}
+              type="button"
+              onClick={() => onAbrir(e.id)}
+              className={cn(
+                "flex w-full items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-left text-sm transition-colors hover:bg-bg-secondary",
+                reciente && "border-accent-dato ring-1 ring-accent-dato/40"
+              )}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  {e.ultimaActividad && (
+                    <Badge variant={ULTIMA_ACTIVIDAD_BADGE[e.ultimaActividad.tipo]} className="shrink-0 text-[10px]">
+                      {ULTIMA_ACTIVIDAD_LABELS[e.ultimaActividad.tipo]}
+                    </Badge>
+                  )}
+                  <p className="truncate font-medium">{e.nombre}</p>
+                </div>
+                <p className="truncate text-xs text-muted-foreground">
+                  {CATEGORIA_CONTENIDO_LABELS[e.tipo]}
+                  {proyecto ? ` · ${proyecto}` : ""} · {nombreDe(e.ultimaActividad?.porId ?? e.responsableId)}
+                </p>
+              </div>
+              <span className="shrink-0 text-[11px] text-muted-foreground" title={fecha.toLocaleString("es-MX")}>
+                {fecha.getTime() > 0 ? formatDistanceToNow(fecha, { addSuffix: true, locale: es }) : "—"}
+              </span>
+            </button>
+          );
+        })}
+        {items.length > MAX && (
+          <button type="button" onClick={onVerTodos} className="w-full pt-1 text-center text-xs font-medium text-muted-foreground hover:underline">
+            Ver los {items.length} en Entregables
+          </button>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function DashboardPage() {
   const g = useTemaGrafica();
   const navigate = useNavigate();
@@ -333,7 +408,7 @@ export function DashboardPage() {
       (r) => r.estado === "enviada" || r.estado === "en_evaluacion"
     );
     const guionesPorRevisar = guiones.filter((gn) => gn.estado === "en_revision").length;
-    const entregablesEnRevision = entregables.filter((e) => e.estado === "en_revision");
+    const entregablesEnRevision = entregables.filter((e) => e.estado === "en_revision" && !e.esDemo);
     const aMostrar = requisicionesPendientes.length > 0 ? requisicionesPendientes : requisiciones.slice(0, 5);
 
     return (
@@ -373,28 +448,14 @@ export function DashboardPage() {
               </CardContent>
             </Card>
 
-            {esCommunity && entregablesEnRevision.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <TituloSeccion icon={Film}>Videos listos para tu aprobación</TituloSeccion>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  {entregablesEnRevision.slice(0, 6).map((e) => (
-                    <div key={e.id} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{e.nombre}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {CATEGORIA_CONTENIDO_LABELS[e.tipo]}
-                          {proyectoDe(e.proyectoId) ? ` · ${proyectoDe(e.proyectoId)}` : ""} · {nombreDe(e.responsableId)}
-                        </p>
-                      </div>
-                      <Badge variant="warning" className="shrink-0 text-[10px]">
-                        En revisión
-                      </Badge>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
+            {esCommunity && (
+              <VideosEnRevision
+                entregables={entregables}
+                nombreDe={nombreDe}
+                proyectoDe={proyectoDe}
+                onAbrir={(id) => navigate(`/entregables?abrir=${id}`)}
+                onVerTodos={() => navigate("/entregables")}
+              />
             )}
           </>
         )}
@@ -484,6 +545,13 @@ export function DashboardPage() {
       }
       if (e.fechaAprobado) {
         eventos.push({ icono: CheckCircle2, texto: `Se aprobó "${e.nombre}"`, cuando: aFecha(e.fechaAprobado) });
+      }
+      if (e.ultimaActividad?.en) {
+        eventos.push({
+          icono: Upload,
+          texto: `${nombreDe(e.ultimaActividad.porId)}: ${ULTIMA_ACTIVIDAD_LABELS[e.ultimaActividad.tipo].toLowerCase()} en "${e.nombre}"`,
+          cuando: aFecha(e.ultimaActividad.en),
+        });
       }
       if (e.creadoEn) {
         eventos.push({ icono: Upload, texto: `${nombreDe(e.responsableId)} creó el entregable "${e.nombre}"`, cuando: aFecha(e.creadoEn) });
@@ -821,6 +889,14 @@ export function DashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          <VideosEnRevision
+            entregables={entregables}
+            nombreDe={nombreDe}
+            proyectoDe={proyectoDe}
+            onAbrir={(id) => navigate(`/entregables?abrir=${id}`)}
+            onVerTodos={() => navigate("/entregables")}
+          />
 
           {tareasAtrasadas.length > 0 && (
             <Card className="border-red-300 bg-red-50 dark:border-red-400/30 dark:bg-red-400/10">
