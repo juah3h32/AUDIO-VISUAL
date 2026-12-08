@@ -147,3 +147,19 @@ Pendiente: probar en prod con sesion real.
 
 Semaforo: Verde.
 - Zona arrastrar y soltar (`src/components/ZonaArrastre.tsx`) al subir material: video/diseño/captura, fotos (multiple) y carga historica. Filtra por tipo, avisa descartados. Biblioteca ya la tenia.
+
+## 2026-12-08 (Mar) — Entregables: lo modificado primero + filtro por mes
+
+Que hice:
+- Reporte usuario: no salen todos, confuso; video subido debe verse para revision.
+- Orden: ultima modificacion primero (antes prioridad). Empate = prioridad. Sin actividad = fecha creacion (no compromiso futuro).
+- Vista "Todos" (default) en submenu: todas las etapas juntas, badge de estado por tarjeta.
+- Badge "Nuevo" + borde si modificado <24h.
+- Filtro periodo: Todo / Esta semana / Semana pasada / cada mes con entregables "Mes AAAA (n)". Default mes actual. Mes concreto = lista plana.
+- Fecha en tarjeta = ultima modificacion.
+- Selector Orden: Mas recientes / Nombre (natural: cap-1, cap-2, cap-10) / Por proyecto (grupos A-Z).
+- Filtro proyecto: solo proyectos con entregables, con conteo. Elegir proyecto -> periodo Todo + orden Nombre.
+
+Evidencia: `src/pages/EntregablesPage.tsx`. `npm run lint` OK, `vite build` OK. Sin commit, sin deploy, sin prueba con sesion real.
+
+Semaforo: Verde.

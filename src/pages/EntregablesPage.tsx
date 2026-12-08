@@ -9,7 +9,7 @@ import { useUsuarios } from "@/hooks/useCatalogos";
 import { useGuiones } from "@/hooks/useGuiones";
 import { useAuth } from "@/context/AuthContext";
 import { puedeAprobarEntregables, puedeAsignarEntregables } from "@/lib/roles";
-import { fechaActividadEntregable, inicioDeSemana } from "@/lib/periodo";
+import { aFecha, fechaActividadEntregable, inicioDeSemana } from "@/lib/periodo";
 import {
   CATEGORIA_CONTENIDO_LABELS,
   ESTADO_ENTREGABLE_BADGE,
@@ -40,22 +40,50 @@ import type { Entregable, EstadoEntregable, EstadoGuion } from "@/types";
 
 const ESTADOS_ACTIVOS: EstadoEntregable[] = ["pendiente", "en_proceso", "en_revision", "correcciones"];
 
-const fechaDeOrden = fechaActividadEntregable;
+/** Ultima modificacion real. Sin subida/aprobacion/entrega: fecha de creacion (NO compromiso —
+ * un compromiso a futuro ponia tarjetas sin tocar arriba de lo recien subido). */
+function fechaDeOrden(e: Entregable): Date {
+  const sinActividad = !e.ultimaActividad?.en && !e.fechaEnviado && !e.fechaAprobado && !e.fechaEntregado;
+  if (sinActividad && e.creadoEn) {
+    const c = aFecha(e.creadoEn);
+    if (!Number.isNaN(c.getTime()) && c.getTime() > 0) return c;
+  }
+  return fechaActividadEntregable(e);
+}
 
 function etiquetaMes(inicio: Date): string {
   const txt = inicio.toLocaleDateString("es-MX", { month: "long", year: "numeric" });
   return txt.charAt(0).toUpperCase() + txt.slice(1);
 }
 
-type FiltroPeriodoEntregables = "mes" | "mes_pasado" | "semana" | "semana_pasada" | "todos";
+/** "todos" | "semana" | "semana_pasada" | "m:AAAA-MM" (un mes concreto, elegido de la lista de
+ * meses que tienen entregables). Antes solo habia "Este mes"/"Mes pasado" — no se podia ir a
+ * octubre, septiembre, etc. sin ver "Todo" revuelto. */
+type FiltroPeriodoEntregables = string;
 
-const FILTRO_PERIODO_LABELS: Record<FiltroPeriodoEntregables, string> = {
-  mes: "Este mes",
-  mes_pasado: "Mes pasado",
-  semana: "Esta semana",
-  semana_pasada: "Semana pasada",
-  todos: "Todo",
+function claveMes(f: Date): string {
+  return `m:${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function mesDeClave(clave: string): Date {
+  const [a, m] = clave.slice(2).split("-").map(Number);
+  return new Date(a, m - 1, 1);
+}
+
+type OrdenEntregables = "reciente" | "nombre" | "proyecto";
+
+const ORDEN_LABELS: Record<OrdenEntregables, string> = {
+  reciente: "Mas recientes",
+  nombre: "Nombre (A-Z)",
+  proyecto: "Por proyecto",
 };
+
+/** Orden natural: "cap-2" antes que "cap-10" (localeCompare simple los revolvia). */
+const compararNombre = (a: Entregable, b: Entregable) =>
+  a.nombre.localeCompare(b.nombre, "es", { numeric: true, sensitivity: "base" });
+
+/** Modificado hace menos de 24h — se marca "Nuevo" en la tarjeta para que lo recien subido/corregido salte a la vista. */
+const MS_RECIENTE = 24 * 60 * 60 * 1000;
 
 function inicioSemanaConOffset(ahora: Date, semanasAtras: number): Date {
   const base = new Date(ahora);
@@ -69,7 +97,8 @@ function inicioSemanaConOffset(ahora: Date, semanasAtras: number): Date {
  * correcciones con compromiso de otra semana se "perdia". En periodos pasados se filtra por fecha. */
 function coincideFiltroPeriodo(e: Entregable, filtro: FiltroPeriodoEntregables, ahora: Date): boolean {
   if (filtro === "todos") return true;
-  if ((filtro === "mes" || filtro === "semana") && ESTADOS_ACTIVOS.includes(e.estado)) return true;
+  const esPeriodoActual = filtro === "semana" || filtro === claveMes(ahora);
+  if (esPeriodoActual && ESTADOS_ACTIVOS.includes(e.estado)) return true;
   const fecha = fechaDeOrden(e);
   if (filtro === "semana" || filtro === "semana_pasada") {
     const inicio = inicioSemanaConOffset(ahora, filtro === "semana" ? 0 : 1);
@@ -77,9 +106,14 @@ function coincideFiltroPeriodo(e: Entregable, filtro: FiltroPeriodoEntregables, 
     fin.setDate(fin.getDate() + 7);
     return fecha >= inicio && fecha < fin;
   }
-  const mesesAtras = filtro === "mes" ? 0 : 1;
-  const base = new Date(ahora.getFullYear(), ahora.getMonth() - mesesAtras, 1);
-  return fecha.getFullYear() === base.getFullYear() && fecha.getMonth() === base.getMonth();
+  return claveMes(fecha) === filtro;
+}
+
+/** Mas reciente primero: lo recien subido/corregido/aprobado arriba (antes se ordenaba por
+ * prioridad y un video recien subido quedaba enterrado entre los viejos). Empate: prioridad. */
+function compararPorActividad(a: Entregable, b: Entregable): number {
+  const d = fechaDeOrden(b).getTime() - fechaDeOrden(a).getTime();
+  return d !== 0 ? d : compararPorPrioridad(a.prioridad, b.prioridad);
 }
 
 /** Agrupa por MES (mas reciente primero) — por semana se partia demasiado y se perdian
@@ -135,15 +169,27 @@ export function EntregablesPage() {
   // lado (cards minusculas con 20+ amontonadas, ej. "En revision"); ahora se ve UNA a la vez, a
   // todo el ancho, elegida en el submenu de la derecha (mismo lenguaje visual que el Sidebar
   // principal de la app).
-  const [estadoActivo, setEstadoActivo] = useState<EstadoEntregable>("en_revision");
+  // "todos" = todas las etapas juntas (default): lo recien subido/modificado sale arriba sin
+  // importar en que columna quedo — antes habia que adivinar la columna y parecia que "no salia".
+  const [estadoActivo, setEstadoActivo] = useState<EstadoEntregable | "todos">("todos");
   // Al venir del link "Ver entregables" de Equipo (?responsable=<id>), arranca mostrando TODO
   // lo de esa persona (no solo esta semana) — para eso es el link, no para repetir el filtro
   // de siempre y que parezca que no trajo nada.
   const [searchParams, setSearchParams] = useSearchParams();
   const responsableDeLink = searchParams.get("responsable");
-  const [filtroPeriodo, setFiltroPeriodo] = useState<FiltroPeriodoEntregables>(responsableDeLink ? "todos" : "mes");
+  const [filtroPeriodo, setFiltroPeriodo] = useState<FiltroPeriodoEntregables>(() => (responsableDeLink ? "todos" : claveMes(new Date())));
   const [filtroResponsable, setFiltroResponsable] = useState(responsableDeLink ?? "todos");
   const [filtroProyecto, setFiltroProyecto] = useState("todos");
+  const [orden, setOrden] = useState<OrdenEntregables>("reciente");
+  // Elegir un proyecto = ver TODOS sus videos (cualquier mes) en orden de nombre (cap-1, cap-2...).
+  // Con "Este mes" activo se escondian los capitulos ya entregados en meses anteriores.
+  const elegirProyecto = (v: string) => {
+    setFiltroProyecto(v);
+    if (v !== "todos") {
+      setFiltroPeriodo("todos");
+      setOrden("nombre");
+    }
+  };
   // Pruebas de edicion (esDemo) vienen aparte, OCULTAS por default — el backend ya solo las
   // manda a superadmin/community, pero aun entre esos dos se quedan fuera del Kanban normal a
   // menos que se pida verlas, para no confundirlas con la entrega real.
@@ -172,19 +218,73 @@ export function EntregablesPage() {
   // Compartida entre el header y el submenu de estados — mismo filtro, mismo orden, una sola
   // fuente de verdad. El filtro de periodo aplica a TODAS las columnas por igual (ver selector
   // arriba: "Esta semana" solo muestra lo de esa semana, "Todo" lo muestra todo).
-  const itemsDeColumna = (estado: EstadoEntregable) => {
+  const itemsDeColumna = (estado: EstadoEntregable | "todos") => {
     return entregables
       .filter(
         (e) =>
-          e.estado === estado &&
+          (estado === "todos" || e.estado === estado) &&
           (mostrarDemo || !e.esDemo) &&
           coincideFiltroPeriodo(e, filtroPeriodo, ahora) &&
           (filtroResponsable === "todos" || e.responsableId === filtroResponsable) &&
           (filtroProyecto === "todos" ||
             (filtroProyecto === SIN_PROYECTO_VALOR ? !e.proyectoId : e.proyectoId === filtroProyecto))
       )
-      .sort((a, b) => compararPorPrioridad(a.prioridad, b.prioridad));
+      .sort(orden === "reciente" ? compararPorActividad : compararNombre);
   };
+
+  // Un mes concreto ya es un solo grupo: se muestra plano, mas reciente arriba. Agrupar ahi
+  // metia el trabajo activo de meses viejos bajo encabezados de otro mes (confuso).
+  // Orden por nombre: lista plana. Por proyecto: un grupo por proyecto (A-Z), nombres en orden natural.
+  const gruposVisibles = (items: Entregable[]): { clave: string; titulo: string; items: Entregable[] }[] => {
+    if (orden === "proyecto") {
+      const grupos = new Map<string, Entregable[]>();
+      items.forEach((e) => {
+        const k = proyectoDe(e.proyectoId);
+        if (!grupos.has(k)) grupos.set(k, []);
+        grupos.get(k)!.push(e);
+      });
+      return [...grupos.entries()]
+        .sort(([a], [b]) => a.localeCompare(b, "es", { numeric: true, sensitivity: "base" }))
+        .map(([titulo, its]) => ({ clave: `p:${titulo}`, titulo, items: its }));
+    }
+    if (orden === "nombre") {
+      const titulo = filtroPeriodo.startsWith("m:") ? etiquetaMes(mesDeClave(filtroPeriodo)) : "Por nombre";
+      return items.length ? [{ clave: "nombre", titulo, items }] : [];
+    }
+    if (filtroPeriodo.startsWith("m:")) {
+      return items.length ? [{ clave: filtroPeriodo, titulo: etiquetaMes(mesDeClave(filtroPeriodo)), items }] : [];
+    }
+    return agruparPorMes(items).map((g) => ({ clave: String(g.inicio.getTime()), titulo: etiquetaMes(g.inicio), items: g.items }));
+  };
+
+  // Solo proyectos que tienen entregables, A-Z, con conteo — antes salia todo el catalogo.
+  const opcionesProyecto = useMemo(() => {
+    const conteo = new Map<string, number>();
+    entregables
+      .filter((e) => (mostrarDemo || !e.esDemo) && e.proyectoId)
+      .forEach((e) => conteo.set(e.proyectoId!, (conteo.get(e.proyectoId!) ?? 0) + 1));
+    return [...conteo.entries()]
+      .map(([id, n]) => ({ id, nombre: proyectos.find((p) => p.id === id)?.nombre ?? "Proyecto eliminado", n }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true, sensitivity: "base" }));
+  }, [entregables, proyectos, mostrarDemo]);
+
+  // Opciones del filtro: cada mes con entregables (mas reciente primero) + el mes actual
+  // aunque este vacio. Conteo = cuantos caen en ese mes (sin trabajo activo arrastrado).
+  const opcionesMes = useMemo(() => {
+    const conteo = new Map<string, number>();
+    conteo.set(claveMes(new Date()), 0);
+    entregables
+      .filter((e) => mostrarDemo || !e.esDemo)
+      .forEach((e) => {
+        const f = fechaDeOrden(e);
+        if (f.getFullYear() < 2000) return; // sin ninguna fecha valida
+        const k = claveMes(f);
+        conteo.set(k, (conteo.get(k) ?? 0) + 1);
+      });
+    return [...conteo.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([clave, n]) => ({ clave, etiqueta: etiquetaMes(mesDeClave(clave)), n }));
+  }, [entregables, mostrarDemo]);
 
   // Solo quien ya aparece como responsable de algo — no tiene caso listar a todo el catalogo
   // de usuarios (invitados, gestores de venta, etc.) en un filtro pensado para ver trabajo hecho.
@@ -256,23 +356,38 @@ export function EntregablesPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {Object.entries(FILTRO_PERIODO_LABELS).map(([valor, etiqueta]) => (
-                    <SelectItem key={valor} value={valor}>
-                      {etiqueta}
+                  <SelectItem value="todos">Todo</SelectItem>
+                  <SelectItem value="semana">Esta semana</SelectItem>
+                  <SelectItem value="semana_pasada">Semana pasada</SelectItem>
+                  {opcionesMes.map((m) => (
+                    <SelectItem key={m.clave} value={m.clave}>
+                      {m.etiqueta} ({m.n})
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={filtroProyecto} onValueChange={setFiltroProyecto}>
+              <Select value={filtroProyecto} onValueChange={elegirProyecto}>
                 <SelectTrigger className="w-full sm:w-52">
                   <SelectValue placeholder="Todos los proyectos" className="min-w-0 flex-1 truncate whitespace-nowrap text-left" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="todos">Todos los proyectos</SelectItem>
                   <SelectItem value={SIN_PROYECTO_VALOR}>Sin proyecto</SelectItem>
-                  {proyectos.map((p) => (
+                  {opcionesProyecto.map((p) => (
                     <SelectItem key={p.id} value={p.id}>
-                      {p.nombre}
+                      {p.nombre} ({p.n})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={orden} onValueChange={(v) => setOrden(v as OrdenEntregables)}>
+                <SelectTrigger className="w-full sm:w-44" title="Ordenar">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(ORDEN_LABELS) as OrdenEntregables[]).map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {ORDEN_LABELS[k]}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -327,7 +442,7 @@ export function EntregablesPage() {
               {puedeAsignarEntregables(usuario) && <NuevoEntregableDialog />}
             </div>
             <p className="w-full text-[11px] text-muted-foreground">
-              El periodo filtra todas las columnas por fecha compromiso/entrega — "Todo" para ver sin filtro.
+              Orden por default: ultima modificacion arriba; "Nombre" ordena cap-1, cap-2, cap-10. Elegir proyecto muestra todos sus videos (cualquier mes). El mes/semana usa la fecha de la ultima subida, correccion o aprobacion; en el periodo actual el trabajo activo siempre aparece.
             </p>
           </div>
           {isLoading ? (
@@ -340,25 +455,36 @@ export function EntregablesPage() {
                   con mas aire, en vez del grid de 6 columnas angostas de antes. */}
               <div className="min-w-0 flex-1 space-y-3">
                 <div className="flex items-center gap-2">
-                  <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", ESTADO_COLOR[estadoActivo].punto)} />
-                  <h3 className="text-sm font-semibold text-text-primary">{ESTADO_ENTREGABLE_LABELS[estadoActivo]}</h3>
-                  <Badge variant={ESTADO_ENTREGABLE_BADGE[estadoActivo]} className="text-[10px]">
+                  {estadoActivo !== "todos" && (
+                    <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", ESTADO_COLOR[estadoActivo].punto)} />
+                  )}
+                  <h3 className="text-sm font-semibold text-text-primary">
+                    {estadoActivo === "todos" ? "Todas las etapas" : ESTADO_ENTREGABLE_LABELS[estadoActivo]}
+                  </h3>
+                  <Badge variant={estadoActivo === "todos" ? "outline" : ESTADO_ENTREGABLE_BADGE[estadoActivo]} className="text-[10px]">
                     {itemsDeColumna(estadoActivo).length}
                   </Badge>
                 </div>
                 <div className="space-y-5 lg:max-h-[70dvh] lg:overflow-y-auto lg:pr-1 scrollbar-thin">
-                  {agruparPorMes(itemsDeColumna(estadoActivo)).map(({ inicio, items: itemsSemana }) => (
-                    <div key={inicio.getTime()}>
+                  {gruposVisibles(itemsDeColumna(estadoActivo)).map(({ clave, titulo, items: itemsSemana }) => (
+                    <div key={clave}>
                       <p className="sticky top-0 z-10 bg-bg-app py-1 text-xs font-semibold text-muted-foreground">
-                        {etiquetaMes(inicio)} · {itemsSemana.length}
+                        {titulo} · {itemsSemana.length}
                       </p>
                       <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        {itemsSemana.map((e) => (
+                        {itemsSemana.map((e) => {
+                          const fechaAct = fechaDeOrden(e);
+                          const dif = ahora.getTime() - fechaAct.getTime();
+                          const reciente = dif >= 0 && dif < MS_RECIENTE;
+                          return (
                           <button
                             key={e.id}
                             type="button"
                             onClick={() => setSeleccionadoId(e.id)}
-                            className="flex items-center gap-3 rounded-md border border-border bg-card p-2.5 text-left text-sm transition-colors hover:bg-bg-secondary"
+                            className={cn(
+                              "flex items-center gap-3 rounded-md border border-border bg-card p-2.5 text-left text-sm transition-colors hover:bg-bg-secondary",
+                              reciente && "border-accent-dato ring-1 ring-accent-dato/40"
+                            )}
                           >
                             <MiniaturaVideo
                               url={e.urlRevision || e.urlFinal}
@@ -368,6 +494,14 @@ export function EntregablesPage() {
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">
+                                {reciente && (
+                                  <Badge className="shrink-0 bg-accent-dato text-[10px] text-white">Nuevo</Badge>
+                                )}
+                                {estadoActivo === "todos" && (
+                                  <Badge variant={ESTADO_ENTREGABLE_BADGE[e.estado]} className="shrink-0 text-[10px]">
+                                    {ESTADO_ENTREGABLE_LABELS[e.estado]}
+                                  </Badge>
+                                )}
                                 <Badge variant={PRIORIDAD_BADGE[e.prioridad ?? "media"]} className="shrink-0 text-[10px]">
                                   {PRIORIDAD_LABELS[e.prioridad ?? "media"]}
                                 </Badge>
@@ -396,13 +530,14 @@ export function EntregablesPage() {
                               )}
                               <div className="mt-1 flex items-center justify-between gap-2">
                                 <span className="truncate text-xs text-muted-foreground">{nombreDe(e.responsableId)}</span>
-                                <Badge variant="outline" className="shrink-0 text-[10px]">
-                                  {formatFecha(e.fechaEntregado ?? e.fechaAprobado ?? e.fechaCompromiso)}
+                                <Badge variant="outline" className="shrink-0 text-[10px]" title="Ultima modificacion">
+                                  {formatFecha(`${fechaAct.getFullYear()}-${String(fechaAct.getMonth() + 1).padStart(2, "0")}-${String(fechaAct.getDate()).padStart(2, "0")}`)}
                                 </Badge>
                               </div>
                             </div>
                           </button>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   ))}
@@ -415,6 +550,20 @@ export function EntregablesPage() {
               {/* Submenu de estados, lado derecho — mismo lenguaje visual que el Sidebar
                   principal de la app (ver src/components/layout/Sidebar.tsx). */}
               <nav className="w-full shrink-0 space-y-1 rounded-lg border border-border bg-card p-2 lg:w-56">
+                <button
+                  type="button"
+                  onClick={() => setEstadoActivo("todos")}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-md border-l-4 border-transparent px-2.5 py-2.5 text-sm font-medium text-text-primary/80 transition-colors hover:bg-bg-secondary",
+                    estadoActivo === "todos" && "border-text-primary bg-bg-secondary font-semibold text-text-primary"
+                  )}
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-text-primary" />
+                  <span className="flex-1 text-left">Todos</span>
+                  <Badge variant="outline" className="shrink-0 text-[10px]">
+                    {itemsDeColumna("todos").length}
+                  </Badge>
+                </button>
                 {COLUMNAS.map((estado) => {
                   const cantidad = itemsDeColumna(estado).length;
                   const activo = estado === estadoActivo;
