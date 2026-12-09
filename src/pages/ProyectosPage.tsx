@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { DemoBadge } from "@/components/DemoBadge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { NuevoProyectoDialog } from "@/components/proyectos/NuevoProyectoDialog";
+import { SelectorRevisores } from "@/components/proyectos/SelectorRevisores";
 import type { Proyecto } from "@/types";
 
 function iniciales(nombre: string) {
@@ -119,6 +120,9 @@ export function ProyectosPage() {
                       </Avatar>
                     ))}
                   </div>
+                  {puedeCrearProyectos(usuario) && (p.revisoresIds?.length ?? 0) === 0 && (
+                    <Badge variant="warning" className="text-[10px]">Sin revisor</Badge>
+                  )}
                   {p.fechaCompromiso && (
                     <span className="truncate text-[10px] text-muted-foreground">{formatFecha(p.fechaCompromiso)}</span>
                   )}
@@ -257,6 +261,29 @@ export function ProyectosPage() {
                     <p className="mt-1.5 text-[11px] text-muted-foreground">
                       El porcentaje de avance se ajusta solo segun la etapa que elijas — no hace falta ponerlo a
                       mano. Util para videos historicos ya entregados: toca directo "Entregado"/"Cerrado".
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs text-muted-foreground">Revisores (responsables de correcciones)</p>
+                  {puedeCrearProyectos(usuario) ? (
+                    <>
+                      <SelectorRevisores
+                        value={seleccionado.revisoresIds ?? []}
+                        disabled={actualizarProyecto.isPending}
+                        onChange={(revisoresIds) => {
+                          actualizarProyecto.mutate({ id: seleccionado.id, cambios: { revisoresIds } });
+                          setSeleccionado({ ...seleccionado, revisoresIds });
+                        }}
+                      />
+                      <p className="mt-1.5 text-[11px] text-muted-foreground">
+                        Solo los marcados ven este proyecto, sus entregables y guiones. Sin marcar = ninguna community lo ve.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-sm font-medium">
+                      {(seleccionado.revisoresIds ?? []).map(nombreDe).join(", ") || "Sin revisores"}
                     </p>
                   )}
                 </div>

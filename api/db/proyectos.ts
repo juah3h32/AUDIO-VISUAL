@@ -1,9 +1,15 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { db, parseJsonArray } from "../_shared/turso.js";
-import { requerirUsuario, puedeCrearProyectos } from "../_shared/authz.js";
+import { requerirUsuario, puedeCrearProyectos, esRevisorAcotado, SQL_PROYECTOS_DEL_REVISOR } from "../_shared/authz.js";
 import { manejarApi, cuerpoJson } from "../_shared/http.js";
 import { ErrorAuth } from "../_shared/session.js";
 import { nuevoId, siguienteFolio } from "../_shared/ids.js";
+
+/** Lista de uids limpia (solo strings, sin repetidos, max 20). */
+function limpiarIds(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length < 200))].slice(0, 20);
+}
 
 function filaAProyecto(f: Record<string, unknown>) {
   return {
@@ -18,6 +24,7 @@ function filaAProyecto(f: Record<string, unknown>) {
     etapaActual: String(f.etapa_actual),
     etapasOmitidas: f.etapas_omitidas ? parseJsonArray(f.etapas_omitidas) : undefined,
     porcentajeAvance: Number(f.porcentaje_avance ?? 0),
+    revisoresIds: f.revisores_ids ? parseJsonArray(f.revisores_ids) : [],
     creadoEn: String(f.creado_en), actualizadoEn: String(f.actualizado_en),
   };
 }
@@ -27,7 +34,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const usuario = await requerirUsuario(req);
 
     if (req.method === "GET") {
-      const filas = await db().execute("SELECT * FROM proyectos ORDER BY creado_en DESC");
+      // Community/gestor: solo proyectos donde esta asignado como revisor.
+      const filas = esRevisorAcotado(usuario)
+        ? await db().execute({ sql: `SELECT * FROM proyectos WHERE id IN (${SQL_PROYECTOS_DEL_REVISOR}) ORDER BY creado_en DESC`, args: [usuario.id] })
+        : await db().execute("SELECT * FROM proyectos ORDER BY creado_en DESC");
       res.status(200).json(filas.rows.map((f) => filaAProyecto(f as Record<string, unknown>)));
       return;
     }
@@ -42,13 +52,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await db().execute({
         sql: `INSERT INTO proyectos (id, folio, nombre, requisiciones_vinculadas, marca_id, responsable_principal_id,
                 colaboradores_ids, departamento_solicitante, prioridad, fecha_inicio, fecha_compromiso, etapa_actual,
-                porcentaje_avance, creado_en, actualizado_en)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planeacion', 0, ?, ?)`,
+                porcentaje_avance, creado_en, actualizado_en, revisores_ids)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planeacion', 0, ?, ?, ?)`,
         args: [
           id, folio, body.nombre, JSON.stringify(body.requisicionesVinculadas ?? []), body.marcaId ?? null,
           body.responsablePrincipalId ?? null, JSON.stringify(body.colaboradoresIds ?? []),
           body.departamentoSolicitante, body.prioridad, body.fechaInicio ?? null, body.fechaCompromiso ?? null,
-          ahora, ahora,
+          ahora, ahora, JSON.stringify(limpiarIds(body.revisoresIds)),
         ] as any[],
       });
       const fila = await db().execute({ sql: "SELECT * FROM proyectos WHERE id = ?", args: [id] });
@@ -71,6 +81,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const args: any[] = [];
       for (const [campo, valor] of Object.entries(body)) {
         if (mapa[campo]) { campos.push(`${mapa[campo]} = ?`); args.push(valor ?? null); }
+        else if (campo === "revisoresIds") { campos.push("revisores_ids = ?"); args.push(JSON.stringify(limpiarIds(valor))); }
         else if (mapaJson[campo]) { campos.push(`${mapaJson[campo]} = ?`); args.push(JSON.stringify(valor ?? [])); }
       }
       campos.push("actualizado_en = ?");

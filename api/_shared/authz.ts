@@ -111,3 +111,14 @@ export function puedeAsignarEntregables(u: UsuarioFila): boolean {
 export function puedeGestionarMarcas(u: UsuarioFila): boolean {
   return esSuperadmin(u) || esLiderAudiovisual(u) || u.rol === "colaborador_audiovisual";
 }
+
+/** Revisor acotado: community (o gestor delegado) que NO es superadmin ni lider. Solo ve y
+ * revisa entregables/guiones de proyectos donde el superadmin/lider lo puso en
+ * `proyectos.revisores_ids`. Sin asignacion = no ve nada (decision del usuario 2026-12-09). */
+export function esRevisorAcotado(u: UsuarioFila): boolean {
+  return esGestorRequisiciones(u) && !esSuperadmin(u) && !esLiderAudiovisual(u);
+}
+
+/** Subquery SQL: ids de proyectos donde `?` (uid) esta en revisores_ids. */
+export const SQL_PROYECTOS_DEL_REVISOR =
+  "SELECT p.id FROM proyectos p, json_each(CASE WHEN json_valid(p.revisores_ids) THEN p.revisores_ids ELSE '[]' END) j WHERE j.value = ?";

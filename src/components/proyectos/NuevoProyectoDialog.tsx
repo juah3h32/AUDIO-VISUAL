@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
+import { SelectorRevisores } from "@/components/proyectos/SelectorRevisores";
 import type { Prioridad } from "@/types";
 
 const SIN_REQUISICION = "ninguna";
@@ -42,6 +43,7 @@ type FormValues = z.infer<typeof schema>;
 export function NuevoProyectoDialog() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [revisoresIds, setRevisoresIds] = useState<string[]>([]);
   const { data: requisiciones = [] } = useRequisiciones();
   const { data: usuarios = [] } = useUsuarios();
   const { data: marcas = [] } = useMarcas();
@@ -74,8 +76,10 @@ export function NuevoProyectoDialog() {
         prioridad: values.prioridad,
         ...(values.fechaInicio ? { fechaInicio: values.fechaInicio } : {}),
         ...(values.fechaCompromiso ? { fechaCompromiso: values.fechaCompromiso } : {}),
+        revisoresIds,
       });
       reset();
+      setRevisoresIds([]);
       setOpen(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo crear el proyecto.");
@@ -222,6 +226,14 @@ export function NuevoProyectoDialog() {
             Deja responsable y fechas en blanco para contenido recurrente sin dueño fijo ni plazo unico
             (ej. videos semanales de redes).
           </p>
+
+          <div className="space-y-1.5">
+            <Label>Revisores (responsables de correcciones)</Label>
+            <SelectorRevisores value={revisoresIds} onChange={setRevisoresIds} />
+            <p className="text-xs text-muted-foreground">
+              Solo los marcados veran y revisaran el contenido de este proyecto.
+            </p>
+          </div>
 
           {error && <p className="text-xs text-destructive">{error}</p>}
 

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { db, parseJsonArray, parseBool } from "../_shared/turso.js";
-import { requerirUsuario, puedeAsignarEntregables, esSuperadmin, esLiderAudiovisual, esGestorRequisiciones, type UsuarioFila } from "../_shared/authz.js";
+import { requerirUsuario, puedeAsignarEntregables, esSuperadmin, esLiderAudiovisual, esGestorRequisiciones, esRevisorAcotado, SQL_PROYECTOS_DEL_REVISOR, type UsuarioFila } from "../_shared/authz.js";
 import { manejarApi, cuerpoJson } from "../_shared/http.js";
 import { ErrorAuth } from "../_shared/session.js";
 import { nuevoId } from "../_shared/ids.js";
@@ -212,11 +212,24 @@ function puedeActualizar(
   return esResponsable && rolValido && nuevoEstado !== "aprobado";
 }
 
+/** Revisor acotado: solo entregables de proyectos donde esta asignado (o propios). 404 si no
+ * existe, 403 si no le toca — aplica a leer, comentar, aprobar y marcar corregido. */
+async function exigirAccesoRevisor(usuario: UsuarioFila, entregableId: string): Promise<void> {
+  const r = await db().execute({
+    sql: `SELECT (responsable_id = ? OR proyecto_id IN (${SQL_PROYECTOS_DEL_REVISOR})) AS ok FROM entregables WHERE id = ?`,
+    args: [usuario.id, usuario.id, entregableId],
+  });
+  const fila = r.rows[0];
+  if (!fila) throw new ErrorAuth(404, "Entregable no encontrado.");
+  if (Number(fila.ok) !== 1) throw new ErrorAuth(403, "No estas asignado como revisor de este proyecto.");
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   await manejarApi(req, res, async () => {
     const usuario = await requerirUsuario(req);
     const id = req.query.id ? String(req.query.id) : null;
     const sub = req.query.sub ? String(req.query.sub) : null;
+    if (id && esRevisorAcotado(usuario)) await exigirAccesoRevisor(usuario, id);
 
     // --- Comentarios ---
     if (sub === "comentarios") {
@@ -351,7 +364,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // trabajo de todos. Lider/superadmin/community (gestor de requisiciones) si ven todo: son
       // quienes asignan o aprueban el trabajo de todo el equipo.
       const veTodo = esSuperadmin(usuario) || esLiderAudiovisual(usuario) || esGestorRequisiciones(usuario);
-      const filas = veTodo
+      // Community/gestor: solo proyectos donde el superadmin/lider lo asigno como revisor.
+      const filas = esRevisorAcotado(usuario)
+        ? await db().execute({
+            sql: `SELECT * FROM entregables WHERE responsable_id = ? OR proyecto_id IN (${SQL_PROYECTOS_DEL_REVISOR})`,
+            args: [usuario.id, usuario.id],
+          })
+        : veTodo
         ? await db().execute("SELECT * FROM entregables")
         : await db().execute({ sql: "SELECT * FROM entregables WHERE responsable_id = ?", args: [usuario.id] });
       // "Prueba de edicion" (esDemo) solo la ven superadmin/community — ni lider (aunque "vea

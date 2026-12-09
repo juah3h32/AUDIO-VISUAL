@@ -128,6 +128,9 @@ export interface Proyecto {
   etapaActual: EtapaProyecto;
   etapasOmitidas?: EtapaProyecto[];
   porcentajeAvance: number;
+  /** Community/gestores que revisan este proyecto (responsables de correcciones). Un revisor
+   * solo ve entregables/guiones de proyectos donde esta en esta lista (filtro en servidor). */
+  revisoresIds?: string[];
   creadoEn: string;
   actualizadoEn: string;
 }

@@ -170,3 +170,19 @@ Semaforo: Verde.
 - Fotos: toda la burbuja de una observacion abre esa foto en grande (antes solo el chip "Foto N"). Miniatura de la foto en la observacion. Sigue la foto corregida (fotosRef).
 - Proyectos: eliminar = solo el proyecto. Servidor en un batch pone proyecto_id = NULL en entregables y guiones y borra el proyecto (antes quedaban apuntando a id inexistente -> "Proyecto eliminado" y subidas nuevas a carpeta con ese nombre). Quitada casilla que borraba entregables + material. Boton basurero en cada tarjeta (superadmin/lider). Material en Drive no se toca.
 - Descargas (entregables, material de apoyo, marcas, biblioteca): bug = archivo completo por una funcion Vercel de 60s -> videos grandes se cortaban; nombre sin extension (no abria); caracteres fuera de latin1 en nombre -> 500. Fix: descarga por tramos de 16MB desde el navegador con reintentos y % (`src/lib/descargarArchivo.ts`, `BotonDescargar`), servidor agrega extension real de Drive y Content-Disposition UTF-8.
+
+## 2026-12-09 (Mie) — Revisores por proyecto (community acotada)
+
+Que hice:
+- Pedido usuario: community solo ve contenido si yo la asigno como revisor del proyecto.
+- Columna `proyectos.revisores_ids` (JSON uids). Script `scripts/migrar-agregar-revisores.mjs` (ADD COLUMN, idempotente). Schema actualizado.
+- Servidor (`api/_shared/authz.ts` `esRevisorAcotado` + `SQL_PROYECTOS_DEL_REVISOR`): community/gestor (no superadmin/lider) solo lista y abre proyectos, entregables y guiones de proyectos donde esta en revisores. Guion tambien si es `gestor_responsable_id`. Comentar, aprobar, marcar corregido: 403 si no asignado.
+- Sin revisor marcado = ninguna community lo ve (estricto). Entregables sin proyecto tampoco.
+- UI: selector "Revisores (responsables de correcciones)" en Nuevo proyecto y en detalle de proyecto (`SelectorRevisores.tsx`). Badge "Sin revisor" en tarjeta.
+- Notificaciones de revision solo a revisores asignados del proyecto.
+
+Evidencia: `npm run lint` OK, `lint:api` OK, `vite build` OK. Query json_each probada read-only en Turso. Sin commit, sin migracion, sin deploy.
+
+Pendiente: correr migracion en prod ANTES del deploy (si no, GET proyectos de community truena). Asignar revisores a proyectos existentes tras deploy.
+
+Semaforo: Verde.

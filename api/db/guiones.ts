@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { db } from "../_shared/turso.js";
-import { requerirUsuario, puedeCrearProyectos, esSuperadmin, esGestorRequisiciones, type UsuarioFila } from "../_shared/authz.js";
+import { requerirUsuario, puedeCrearProyectos, esSuperadmin, esGestorRequisiciones, esRevisorAcotado, SQL_PROYECTOS_DEL_REVISOR, type UsuarioFila } from "../_shared/authz.js";
 import { manejarApi, cuerpoJson } from "../_shared/http.js";
 import { ErrorAuth } from "../_shared/session.js";
 import { nuevoId, siguienteFolio } from "../_shared/ids.js";
@@ -41,6 +41,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const usuario = await requerirUsuario(req);
     const id = req.query.id ? String(req.query.id) : null;
     const sub = req.query.sub ? String(req.query.sub) : null;
+    // Revisor acotado: guiones de proyectos donde esta asignado, o donde es gestor responsable.
+    const filtroRevisor = `(responsable_id = ? OR gestor_responsable_id = ? OR proyecto_id IN (${SQL_PROYECTOS_DEL_REVISOR}))`;
+    const acotado = esRevisorAcotado(usuario);
+    if (id && acotado) {
+      const r = await db().execute({ sql: `SELECT ${filtroRevisor} AS ok FROM guiones WHERE id = ?`, args: [usuario.id, usuario.id, usuario.id, id] });
+      if (!r.rows[0]) throw new ErrorAuth(404, "Guion no encontrado.");
+      if (Number(r.rows[0].ok) !== 1) throw new ErrorAuth(403, "No estas asignado como revisor de este proyecto.");
+    }
 
     if (sub === "comentarios") {
       if (!id) throw new ErrorAuth(400, "Falta el id del guion.");
@@ -68,7 +76,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (req.method === "GET") {
-      const filas = await db().execute("SELECT * FROM guiones ORDER BY creado_en DESC");
+      const filas = acotado
+        ? await db().execute({ sql: `SELECT * FROM guiones WHERE ${filtroRevisor} ORDER BY creado_en DESC`, args: [usuario.id, usuario.id, usuario.id] })
+        : await db().execute("SELECT * FROM guiones ORDER BY creado_en DESC");
       res.status(200).json(filas.rows.map((f) => filaAGuion(f as Record<string, unknown>)));
       return;
     }

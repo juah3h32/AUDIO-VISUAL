@@ -121,7 +121,8 @@ CREATE TABLE IF NOT EXISTS proyectos (
   etapas_omitidas TEXT,
   porcentaje_avance INTEGER NOT NULL,
   creado_en TEXT NOT NULL,
-  actualizado_en TEXT NOT NULL
+  actualizado_en TEXT NOT NULL,
+  revisores_ids TEXT
 );
 
 CREATE TABLE IF NOT EXISTS guiones (

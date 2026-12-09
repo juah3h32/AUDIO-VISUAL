@@ -552,8 +552,16 @@ export function RevisarEntregableDialog({
    * no se sabe de antemano quien vera el dialogo, asi que se manda a todos los que podrian
    * aprobar (mismo criterio que el boton Aprobar: `esGestorRequisiciones`/superadmin). */
   const notificarRevisores = (texto: string) => {
+    // Community/gestor solo si esta asignado como revisor del proyecto (mismo filtro que el servidor).
+    const revisoresProyecto = proyectos.find((p) => p.id === entregable.proyectoId)?.revisoresIds ?? [];
     usuarios
-      .filter((u) => u.activo && u.id !== usuario.id && (u.rol === "superadmin" || esGestorRequisiciones(u)))
+      .filter(
+        (u) =>
+          u.activo &&
+          u.id !== usuario.id &&
+          (u.rol === "superadmin" ||
+            (esGestorRequisiciones(u) && (u.rol === "lider_audiovisual" || revisoresProyecto.includes(u.id))))
+      )
       .forEach((u) => notificarA(u.id, texto));
   };
 
