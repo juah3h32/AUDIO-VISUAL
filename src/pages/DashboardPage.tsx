@@ -870,9 +870,15 @@ export function DashboardPage() {
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-medium">{c.nombre}</span>
                       <span className="text-muted-foreground">
-                        {c.carga.activas} {c.carga.activas === 1 ? "tarea" : "tareas"}
-                        {c.carga.atrasadas > 0 && (
-                          <span className="ml-1 font-medium text-destructive">· {c.carga.atrasadas} atrasada{c.carga.atrasadas === 1 ? "" : "s"}</span>
+                        {c.carga.activas === 0 ? (
+                          "Sin tareas"
+                        ) : (
+                          <>
+                            <span className="font-medium text-text-primary">
+                              {c.carga.pendientes}/{c.carga.activas}
+                            </span>{" "}
+                            pendientes
+                          </>
                         )}
                         {" · "}
                         {c.carga.porcentaje}%

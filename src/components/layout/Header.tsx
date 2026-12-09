@@ -129,7 +129,7 @@ function MiCargaTrabajo() {
       type="button"
       onClick={() => navigate("/entregables")}
       className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-border px-3 hover:bg-bg-secondary focus:outline-none sm:gap-2"
-      title={`Mi carga de trabajo: ${carga.activas} activas, ${carga.atrasadas} atrasadas`}
+      title={`Mi carga de trabajo: ${carga.pendientes}/${carga.activas} pendientes`}
     >
       <Gauge className="h-4 w-4 shrink-0 text-text-primary/70" />
       <span className="text-xs font-bold">{carga.porcentaje}%</span>

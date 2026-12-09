@@ -171,8 +171,10 @@ export function EquipoPage() {
                                 className="mt-1"
                                 aria-label={`Carga de ${c.nombre}`}
                               />
-                              {carga.atrasadas > 0 && (
-                                <p className="mt-0.5 text-[11px] text-red-600 dark:text-red-400">{carga.atrasadas} atrasadas</p>
+                              {carga.activas > 0 && (
+                                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                  {carga.pendientes}/{carga.activas} pendientes
+                                </p>
                               )}
                             </div>
                             <div>
@@ -244,8 +246,10 @@ export function EquipoPage() {
                                 />
                                 <span className="whitespace-nowrap text-xs text-muted-foreground">{carga.activas} {carga.activas === 1 ? "tarea" : "tareas"}</span>
                               </div>
-                              {carga.atrasadas > 0 && (
-                                <p className="mt-0.5 text-[11px] text-red-600 dark:text-red-400">{carga.atrasadas} atrasadas</p>
+                              {carga.activas > 0 && (
+                                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                  {carga.pendientes}/{carga.activas} pendientes
+                                </p>
                               )}
                             </TableCell>
                             <TableCell className="w-44">

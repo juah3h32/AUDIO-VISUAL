@@ -9,7 +9,14 @@ const DIAS_SEMANA = ["Lun", "Mar", "Mie", "Jue", "Vie", "Sab"];
  * haya un video/archivo cargado (urlRevision o urlFinal), ya se entrego — pendiente/en_proceso
  * son los unicos estados donde de verdad todavia no hay nada subido. */
 export function yaEntregoMaterial(e: Entregable): boolean {
-  return Boolean(e.urlRevision || e.urlFinal) || e.estado === "aprobado" || e.estado === "entregado";
+  // Mismo criterio que `yaSeEntrego` (periodo.ts): subir/enviar una vez = cumplida, aunque luego
+  // pidan cambios. Antes fotos y diseños subidos no contaban y salian como atrasados.
+  return (
+    Boolean(e.urlRevision || e.urlFinal || e.fechaEnviado) ||
+    ["en_revision", "correcciones", "aprobado", "entregado"].includes(e.estado) ||
+    (e.fotos?.length ?? 0) > 0 ||
+    (e.archivosDiseno?.length ?? 0) > 0
+  );
 }
 
 /** Atrasado = ya paso el DIA COMPLETO de la fecha compromiso sin que se haya entregado material —

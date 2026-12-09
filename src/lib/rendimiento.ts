@@ -154,6 +154,8 @@ export const CAPACIDAD_TAREAS = 6;
 export interface CargaTrabajo {
   /** Sin material subido todavia, o devueltas a correcciones (vuelve a ser trabajo pendiente). */
   activas: number;
+  /** De las activas, cuantas todavia no se entregan ni una vez (lo que falta de verdad). */
+  pendientes: number;
   atrasadas: number;
   porcentaje: number;
   nivel: "libre" | "ocupado" | "saturado";
@@ -162,8 +164,10 @@ export interface CargaTrabajo {
 /** Carga REAL calculada de sus entregables — no un numero capturado a mano. */
 export function cargaDeTrabajo(entregables: Entregable[], ahora: Date = new Date()): CargaTrabajo {
   const activas = entregables.filter((e) => !yaEntregoMaterial(e) || e.estado === "correcciones");
+  const pendientes = activas.filter((e) => !yaEntregoMaterial(e)).length;
+  // Atrasada solo si NUNCA se entrego (correcciones de algo ya entregado no cuentan).
   const atrasadas = activas.filter((e) => {
-    if (!e.fechaCompromiso) return false;
+    if (!e.fechaCompromiso || yaEntregoMaterial(e)) return false;
     const limite = fechaLocal(e.fechaCompromiso);
     limite.setDate(limite.getDate() + 1);
     return ahora >= limite;
@@ -171,6 +175,7 @@ export function cargaDeTrabajo(entregables: Entregable[], ahora: Date = new Date
   const porcentaje = Math.round((activas.length / CAPACIDAD_TAREAS) * 100);
   return {
     activas: activas.length,
+    pendientes,
     atrasadas,
     porcentaje,
     nivel: porcentaje >= 100 ? "saturado" : porcentaje >= 50 ? "ocupado" : "libre",
