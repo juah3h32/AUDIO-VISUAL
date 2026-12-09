@@ -7,10 +7,15 @@ import { UploadQueuePanel } from "@/components/UploadQueuePanel";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import App from "./App";
 import "./index.css";
+import { recargarPorVersionNueva } from "@/lib/recargaChunk";
 
 // Tras cada deploy, una pestaña ya abierta pide chunks con hash viejo que ya no existen: en vez
 // de "Algo salio mal" al cambiar de pagina, se recarga sola con la version nueva.
-window.addEventListener("vite:preloadError", () => window.location.reload());
+window.addEventListener("vite:preloadError", (e) => {
+  // Evita que Vite lance el error (y se pinte en rojo) — recarga con la version nueva.
+  // Si ya se recargo hace <15s, se deja pasar el error (evita bucle de recargas).
+  if (recargarPorVersionNueva()) e.preventDefault();
+});
 
 // Pestañas abiertas por dias seguian con la version vieja (service worker en cache): filtros y
 // pantallas viejas aunque ya hubiera deploy nuevo. Se busca version nueva cada 15 min y al volver

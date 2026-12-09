@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { esErrorDeChunk, recargarPorVersionNueva } from "@/lib/recargaChunk";
 
 interface Props {
   children: ReactNode;
@@ -16,10 +17,22 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: { componentStack: string }) {
+    if (esErrorDeChunk(error) && recargarPorVersionNueva()) return;
     console.error("Error atrapado por ErrorBoundary:", error, info.componentStack);
   }
 
   render() {
+    if (this.state.error && esErrorDeChunk(this.state.error)) {
+      // Version nueva publicada: se esta recargando — nada en rojo.
+      return (
+        <div className="flex min-h-dvh items-center justify-center bg-bg-app p-6 text-sm text-muted-foreground">
+          Actualizando a la version nueva...
+          <button onClick={() => window.location.reload()} className="ml-2 underline">
+            Recargar
+          </button>
+        </div>
+      );
+    }
     if (this.state.error) {
       return (
         <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-bg-app p-6 text-center">

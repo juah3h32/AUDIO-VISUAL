@@ -4,11 +4,20 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { RutaProtegida } from "@/components/RutaProtegida";
 import { CargandoPagina } from "@/components/CargandoPagina";
+import { esErrorDeChunk, recargarPorVersionNueva } from "@/lib/recargaChunk";
 
 // Cada pagina se descarga solo cuando se visita (code splitting) — antes todas iban en un solo
 // bundle de ~2 MB que habia que bajar completo antes de pintar el login.
 const pagina = <K extends string>(cargar: () => Promise<Record<K, React.ComponentType>>, nombre: K) =>
-  lazy(() => cargar().then((m) => ({ default: m[nombre] })));
+  lazy(() =>
+    cargar()
+      .then((m) => ({ default: m[nombre] }))
+      .catch((err) => {
+        // Archivo de version vieja: recargar sin pintar error (se queda el "Cargando" mientras).
+        if (esErrorDeChunk(err) && recargarPorVersionNueva()) return new Promise<never>(() => {});
+        throw err;
+      })
+  );
 
 const LoginPage = pagina(() => import("@/pages/LoginPage"), "LoginPage");
 const PoliticaPrivacidadPage = pagina(() => import("@/pages/PoliticaPrivacidadPage"), "PoliticaPrivacidadPage");
