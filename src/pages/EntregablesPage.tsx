@@ -208,6 +208,7 @@ export function EntregablesPage() {
   // manda a superadmin/community, pero aun entre esos dos se quedan fuera del Kanban normal a
   // menos que se pida verlas, para no confundirlas con la entrega real.
   const [mostrarDemo, setMostrarDemo] = useState(false);
+  const [tab, setTab] = useState("entregables");
   // Solo superadmin borra entregables desde la tarjeta (el servidor tambien lo permite al lider).
   const eliminarEntregable = useEliminarEntregable();
   const [aEliminar, setAEliminar] = useState<Entregable | null>(null);
@@ -347,11 +348,21 @@ export function EntregablesPage() {
         <DemoBadge />
       </PageHeader>
 
-      <Tabs defaultValue="entregables">
-        <TabsList>
-          <TabsTrigger value="guiones">Guiones</TabsTrigger>
-          <TabsTrigger value="entregables">Entregables</TabsTrigger>
-        </TabsList>
+      <Tabs value={tab} onValueChange={setTab}>
+        {/* Pestañas a la izquierda, acciones a la derecha en la MISMA linea (antes las acciones
+            caian a una segunda linea dentro de la barra de filtros). */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList>
+            <TabsTrigger value="guiones">Guiones</TabsTrigger>
+            <TabsTrigger value="entregables">Entregables</TabsTrigger>
+          </TabsList>
+          {tab === "entregables" && (
+            <div className="flex flex-wrap items-center gap-2">
+              {usuario?.rol === "superadmin" && <CargarEntregableHistoricoDialog />}
+              {puedeAsignarEntregables(usuario) && <NuevoEntregableDialog />}
+            </div>
+          )}
+        </div>
 
         <TabsContent value="guiones" className="space-y-4">
           <div className="flex justify-end">{puedeAsignarEntregables(usuario) && <NuevoGuionDialog />}</div>
@@ -526,10 +537,6 @@ export function EntregablesPage() {
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {usuario?.rol === "superadmin" && <CargarEntregableHistoricoDialog />}
-              {puedeAsignarEntregables(usuario) && <NuevoEntregableDialog />}
-            </div>
             <p className="w-full text-[11px] text-muted-foreground">
               El mes cuenta el ultimo cambio (subida, correccion o aprobacion). Lo pendiente o en revision siempre sale en el mes actual.
             </p>
@@ -573,7 +580,7 @@ export function EntregablesPage() {
                       <p className="sticky top-0 z-10 bg-bg-app py-1 text-xs font-semibold text-muted-foreground">
                         {titulo} · {itemsSemana.length}
                       </p>
-                      <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                      <div className="mt-2 grid auto-rows-fr grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         {itemsSemana.map((e) => {
                           const fechaAct = fechaDeOrden(e);
                           const dif = ahora.getTime() - fechaAct.getTime();
@@ -584,7 +591,8 @@ export function EntregablesPage() {
                             type="button"
                             onClick={() => setSeleccionadoId(e.id)}
                             className={cn(
-                              "flex w-full items-center gap-3 rounded-md border border-border bg-card p-2.5 text-left text-sm transition-colors hover:bg-bg-secondary",
+                              // Alto fijo: todas las tarjetas iguales (antes las etiquetas/nombre largos las hacian crecer).
+                              "flex h-[132px] w-full items-center gap-3 overflow-hidden rounded-md border border-border bg-card p-2.5 text-left text-sm transition-colors hover:bg-bg-secondary",
                               puedeEliminar && "pr-9",
                               reciente && "border-accent-dato ring-1 ring-accent-dato/40"
                             )}
@@ -597,7 +605,7 @@ export function EntregablesPage() {
                               className="h-24 w-24 shrink-0 rounded-md"
                             />
                             <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 overflow-hidden">
                                 {reciente && (
                                   <Badge className="shrink-0 bg-accent-dato text-[10px] text-white">Nuevo</Badge>
                                 )}
@@ -611,9 +619,12 @@ export function EntregablesPage() {
                                     {ESTADO_ENTREGABLE_LABELS[e.estado]}
                                   </Badge>
                                 )}
-                                <Badge variant={PRIORIDAD_BADGE[e.prioridad ?? "media"]} className="shrink-0 text-[10px]">
-                                  {PRIORIDAD_LABELS[e.prioridad ?? "media"]}
-                                </Badge>
+                                {/* "Media" es la de siempre: solo se marca si es distinta (menos ruido). */}
+                                {(e.prioridad ?? "media") !== "media" && (
+                                  <Badge variant={PRIORIDAD_BADGE[e.prioridad ?? "media"]} className="shrink-0 text-[10px]">
+                                    {PRIORIDAD_LABELS[e.prioridad ?? "media"]}
+                                  </Badge>
+                                )}
                                 {diasRetraso(e, ahora) > 0 && (
                                   <Badge variant="danger" className="shrink-0 text-[10px]" title={`Compromiso: ${formatFecha(e.fechaCompromiso)}`}>
                                     Retrasado {diasRetraso(e, ahora)} d
@@ -625,7 +636,7 @@ export function EntregablesPage() {
                                   </Badge>
                                 )}
                               </div>
-                              <p className="mt-1 line-clamp-2 break-words font-medium leading-snug text-text-primary" title={e.nombre}>
+                              <p className="mt-1 truncate font-medium leading-snug text-text-primary" title={e.nombre}>
                                 {e.nombre}
                               </p>
                               <p className="truncate text-xs text-muted-foreground" title={proyectoDe(e.proyectoId)}>
