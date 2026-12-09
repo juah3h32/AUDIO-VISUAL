@@ -1611,6 +1611,7 @@ export function RevisarEntregableDialog({
         <DriveVideoPlayer
           ref={videoPlayerRef}
           fileId={fileIdActual}
+          version={entregable.ultimaActividad?.en ?? entregable.fechaEnviado}
           orientacion={orientacion}
           onMomentoPausa={setMomento}
           onError={setErrorPlayerPropio}

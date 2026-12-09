@@ -64,6 +64,12 @@ async function verificarRolAutorizado(uid: string): Promise<void> {
 
 const CARPETA_RAIZ = "AV Control";
 
+const MIME_POR_EXT: Record<string, string> = {
+  mp4: "video/mp4", mov: "video/quicktime", m4v: "video/x-m4v", webm: "video/webm", avi: "video/x-msvideo",
+  mkv: "video/x-matroska", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+  gif: "image/gif", heic: "image/heic", pdf: "application/pdf",
+};
+
 /** Si existe, "AV Control" vive DENTRO de la carpeta de la Biblioteca (Drive empresa) — asi
  * entregables y biblioteca quedan en un solo lugar. Sin la variable: raiz del Drive de la cuenta
  * central (comportamiento anterior). */
@@ -193,11 +199,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // CLIENTE (no se puede saber aqui, la sesion en si se abre bien).
     if (body.fileIdExistente) {
       const sesionRes = await fetch(
-        `https://www.googleapis.com/upload/drive/v3/files/${body.fileIdExistente}?uploadType=resumable&fields=id`,
+        `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(body.fileIdExistente)}?uploadType=resumable&fields=id&supportsAllDrives=true`,
         {
           method: "PATCH",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=UTF-8" },
-          body: JSON.stringify({ name: body.nombre }),
+          // mimeType del archivo NUEVO: reemplazar un .mov por .mp4 (o al reves) dejaba el tipo viejo.
+          body: JSON.stringify({ name: body.nombre, ...(MIME_POR_EXT[extension] ? { mimeType: MIME_POR_EXT[extension] } : {}) }),
         }
       );
       if (sesionRes.ok) {

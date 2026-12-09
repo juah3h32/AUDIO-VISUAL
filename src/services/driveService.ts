@@ -176,6 +176,17 @@ export async function subirArchivoCentralizado(
     }
   }
 
+  // Se pidio REEMPLAZAR pero Drive no dejo escribir en el archivo viejo (de antes de centralizar,
+  // otro dueño) y quedo como archivo NUEVO: el viejo se manda a la papelera para que no queden
+  // dos videos. Antes se quedaba el viejo en Drive. Si tampoco deja borrarlo, se sigue igual.
+  if (fileIdExistente && resultado.id !== fileIdExistente) {
+    try {
+      await moverABasuraDrive(fileIdExistente);
+    } catch (err) {
+      console.warn("Reemplazo: no se pudo mandar el archivo anterior a la papelera de Drive:", err);
+    }
+  }
+
   if (!compartir) return linksDe(resultado.id, resultado.carpetaId ?? undefined);
   await compartirEnDriveCentral(resultado.id);
   if (resultado.carpetaId) {

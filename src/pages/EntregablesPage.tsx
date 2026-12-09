@@ -512,6 +512,7 @@ export function EntregablesPage() {
                           >
                             <MiniaturaVideo
                               url={e.urlRevision || e.urlFinal}
+                              version={e.ultimaActividad?.en}
                               orientacion={e.orientacionVideo}
                               llenarAlto
                               className="h-24 w-24 shrink-0 rounded-md"

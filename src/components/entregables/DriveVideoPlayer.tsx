@@ -75,13 +75,16 @@ export const DriveVideoPlayer = forwardRef<
   DriveVideoPlayerHandle,
   {
     fileId: string;
+    /** Cambia cuando se reemplaza el video en el MISMO archivo de Drive: sin esto el navegador
+     * seguia mostrando el video viejo (misma URL, cache 1h). */
+    version?: string;
     orientacion?: "vertical" | "horizontal" | null;
     onMomentoPausa?: (tiempo: string) => void;
     onError?: (motivo: MotivoErrorDrive) => void;
     onOrientacion?: (orientacion: "vertical" | "horizontal") => void;
     onRatio?: (ratio: number) => void;
   }
->(function DriveVideoPlayer({ fileId, orientacion, onMomentoPausa, onError, onOrientacion, onRatio }, ref) {
+>(function DriveVideoPlayer({ fileId, version, orientacion, onMomentoPausa, onError, onOrientacion, onRatio }, ref) {
   const [cargando, setCargando] = useState(true);
   const [bufereando, setBufereando] = useState(false);
   const [ratio, setRatio] = useState<number | null>(null);
@@ -116,7 +119,7 @@ export const DriveVideoPlayer = forwardRef<
   // vía `/api/drive-video`, que lo pide con una cuenta de servicio fija (ver ese archivo).
   // Ese proxy exige sesion de AV Control: la cookie httpOnly de sesion viaja sola en la peticion
   // del <video>, sin que haga falta pegarla a la URL.
-  const src = `/api/drive-video?id=${encodeURIComponent(fileId)}`;
+  const src = `/api/drive-video?id=${encodeURIComponent(fileId)}${version ? `&v=${encodeURIComponent(version)}` : ""}`;
 
   // Sin esto, el contador de reintentos de un video anterior se arrastraba al siguiente —
   // un video nuevo con mala suerte se quedaba sin su propio reintento. Y `ratio` TAMBIEN tenia
@@ -180,7 +183,7 @@ export const DriveVideoPlayer = forwardRef<
         {src && (
           <video
             ref={videoRef}
-            key={`${fileId}-${intento}`}
+            key={`${fileId}-${version ?? ""}-${intento}`}
             src={src}
             controls
             playsInline
@@ -259,7 +262,7 @@ export const DriveVideoPlayer = forwardRef<
         {src && (
           <video
             ref={videoRef}
-            key={`${fileId}-${intento}`}
+            key={`${fileId}-${version ?? ""}-${intento}`}
             src={src}
             controls
             playsInline

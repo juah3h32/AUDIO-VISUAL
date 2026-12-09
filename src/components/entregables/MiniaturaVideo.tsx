@@ -22,8 +22,11 @@ export function MiniaturaVideo({
   className,
   llenarAlto,
   ocultarPlay,
+  version,
 }: {
   url?: string;
+  /** Cambia al reemplazar el archivo en el mismo fileId: fuerza miniatura nueva (no la de cache). */
+  version?: string;
   orientacion?: "vertical" | "horizontal";
   className?: string;
   /** En vez de forzar su propia proporcion (aspect-video/aspect-[3/4]), ocupa el alto que le
@@ -47,7 +50,7 @@ export function MiniaturaVideo({
   const agotado = intento >= RETRASOS_REINTENTO_MS.length;
   const miniatura =
     fileId && !agotado && visible
-      ? `/api/drive-thumbnail?id=${encodeURIComponent(fileId)}&r=${intento}`
+      ? `/api/drive-thumbnail?id=${encodeURIComponent(fileId)}&r=${intento}${version ? `&v=${encodeURIComponent(version)}` : ""}`
       : null;
   // Sin fileId no hay nada "procesando" — es un entregable pendiente que todavia no tiene
   // material cargado, no un video recien subido esperando su miniatura.
