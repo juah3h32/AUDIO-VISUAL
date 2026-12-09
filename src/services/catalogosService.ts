@@ -21,6 +21,12 @@ export async function listarEntregables(): Promise<Entregable[]> {
   return apiFetch<Entregable[]>("/api/db/entregables");
 }
 
+/** Solo superadmin/lider: entregables descartados (ya no se subiran). */
+export async function listarEntregablesDescartados(): Promise<Entregable[]> {
+  if (esModoDemo) return [];
+  return apiFetch<Entregable[]>("/api/db/entregables?descartados=1");
+}
+
 let demoSalidas: SalidaGrabacion[] = [...DEMO_SALIDAS];
 
 export const listarSalidas = async (): Promise<SalidaGrabacion[]> => {

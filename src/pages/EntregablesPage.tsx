@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
-import { AlarmClock, CalendarCheck, Eye, EyeOff, Trash2 } from "lucide-react";
-import { useEliminarEntregable } from "@/hooks/useEntregables";
+import { AlarmClock, Ban, CalendarCheck, Eye, EyeOff, RotateCcw, Trash2 } from "lucide-react";
+import { useDescartarEntregable, useEliminarEntregable } from "@/hooks/useEntregables";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { useEntregables } from "@/hooks/useCatalogos";
+import { useEntregables, useEntregablesDescartados } from "@/hooks/useCatalogos";
 import { useProyectos } from "@/hooks/useProyectos";
 import { useUsuarios } from "@/hooks/useCatalogos";
 import { useGuiones } from "@/hooks/useGuiones";
@@ -213,6 +213,14 @@ export function EntregablesPage() {
   const eliminarEntregable = useEliminarEntregable();
   const [aEliminar, setAEliminar] = useState<Entregable | null>(null);
   const puedeEliminar = usuario?.rol === "superadmin";
+  // Descartar = ya no se subira (cambio de plan). No borra: sale de pendientes/metricas y se
+  // puede reactivar desde "Descartados". Superadmin/lider.
+  const puedeDescartar = usuario?.rol === "superadmin" || usuario?.rol === "lider_audiovisual";
+  const descartar = useDescartarEntregable();
+  const [aDescartar, setADescartar] = useState<Entregable | null>(null);
+  const [motivoDescarte, setMotivoDescarte] = useState("");
+  const [verDescartados, setVerDescartados] = useState(false);
+  const { data: descartados = [] } = useEntregablesDescartados(puedeDescartar);
   // Ver solo lo retrasado (cualquier mes) — superadmin/lider.
   const [soloRetrasados, setSoloRetrasados] = useState(false);
   // Resumen semanal (pendientes vs cumplidas) — visible por default para superadmin/lider.
@@ -520,6 +528,25 @@ export function EntregablesPage() {
                   </span>
                 </button>
               )}
+              {puedeDescartar && descartados.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setVerDescartados((v) => !v)}
+                  title="Entregables que ya no se subiran — no cuentan en pendientes ni metricas"
+                  className={cn(
+                    "flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors",
+                    verDescartados
+                      ? "border-text-primary bg-bg-secondary text-text-primary"
+                      : "border-border text-muted-foreground hover:bg-bg-secondary"
+                  )}
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                  Descartados
+                  <span className="rounded-full bg-bg-secondary px-1.5 text-[10px] font-semibold text-muted-foreground">
+                    {descartados.length}
+                  </span>
+                </button>
+              )}
               {puedeAprobarEntregables(usuario) && usuario?.rol !== "aprobador_departamental" && (
                 <button
                   type="button"
@@ -553,6 +580,41 @@ export function EntregablesPage() {
               nombreDe={nombreDe}
               proyectoDe={proyectoDe}
             />
+          )}
+          {verDescartados && puedeDescartar && (
+            <div className="rounded-lg border border-border bg-card p-3">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Descartados — ya no se subiran ({descartados.length})
+              </p>
+              {descartados.length === 0 ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">Nada descartado.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {[...descartados]
+                    .sort((a, b) => (b.descartadoEn ?? "").localeCompare(a.descartadoEn ?? ""))
+                    .map((e) => (
+                      <div key={e.id} className="flex items-center gap-3 rounded-md border border-border px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-text-primary" title={e.nombre}>{e.nombre}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {proyectoDe(e.proyectoId)} · {nombreDe(e.responsableId)} · {ESTADO_ENTREGABLE_LABELS[e.estado]}
+                            {e.descartadoEn ? ` · descartado ${formatFecha(e.descartadoEn.slice(0, 10))}` : ""}
+                            {e.motivoDescarte ? ` · ${e.motivoDescarte}` : ""}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={descartar.isPending}
+                          onClick={() => descartar.mutate({ id: e.id, motivo: null })}
+                          className="flex shrink-0 items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-bg-secondary disabled:opacity-60"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" /> Reactivar
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
           )}
           {isLoading ? (
             <LoadingState label="Cargando entregables…" />
@@ -661,6 +723,23 @@ export function EntregablesPage() {
                               </div>
                             </div>
                           </button>
+                          {puedeDescartar && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMotivoDescarte("");
+                                setADescartar(e);
+                              }}
+                              title="Descartar: ya no se subira (no borra nada, se puede reactivar)"
+                              aria-label={`Descartar ${e.nombre}`}
+                              className={cn(
+                                "absolute top-1.5 rounded-md p-1.5 text-muted-foreground transition-opacity hover:bg-bg-secondary hover:text-text-primary sm:opacity-0 sm:group-hover/card:opacity-100 sm:focus-visible:opacity-100",
+                                puedeEliminar ? "right-9" : "right-1.5"
+                              )}
+                            >
+                              <Ban className="h-4 w-4" />
+                            </button>
+                          )}
                           {puedeEliminar && (
                             <button
                               type="button"
@@ -744,6 +823,32 @@ export function EntregablesPage() {
           if (aEliminar) eliminarEntregable.mutate(aEliminar.id);
           if (aEliminar?.id === seleccionadoId) setSeleccionadoId(null);
           setAEliminar(null);
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(aDescartar)}
+        onOpenChange={(v) => !v && setADescartar(null)}
+        title={`¿Descartar "${aDescartar?.nombre}"?`}
+        description={
+          <div className="space-y-2">
+            <p>
+              Ya no se subira: sale de pendientes, retrasados y metricas. No se borra nada (material ni observaciones) y
+              se puede reactivar desde "Descartados".
+            </p>
+            <input
+              value={motivoDescarte}
+              onChange={(ev) => setMotivoDescarte(ev.target.value)}
+              maxLength={200}
+              placeholder="Motivo (opcional) — ej. cambio de plan, ya no se publica"
+              className="h-9 w-full rounded-md border border-border bg-bg-primary px-2.5 text-sm text-text-primary"
+            />
+          </div>
+        }
+        confirmLabel="Descartar"
+        onConfirm={() => {
+          if (aDescartar) descartar.mutate({ id: aDescartar.id, motivo: motivoDescarte });
+          if (aDescartar?.id === seleccionadoId) setSeleccionadoId(null);
+          setADescartar(null);
         }}
       />
       <RevisarEntregableDialog

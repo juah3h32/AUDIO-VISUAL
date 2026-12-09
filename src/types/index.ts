@@ -291,6 +291,10 @@ export interface Entregable {
    * Oculta para el responsable/colaborador; visible solo para superadmin y community (quien
    * aprueba), para no confundirla con la version real entre varios intentos parecidos. */
   esDemo?: boolean;
+  /** ISO. Superadmin/lider lo descarto (ya no se subira): sale de listas, pendientes y metricas.
+   * Se puede reactivar (vuelve tal cual estaba). */
+  descartadoEn?: string;
+  motivoDescarte?: string;
   /** Solo aplica a `tipo: "pagina_web"` — el link de la pagina que cambio, para que quien revisa
    * pueda entrar a verla en vivo ademas de ver la captura. */
   urlPaginaWeb?: string;

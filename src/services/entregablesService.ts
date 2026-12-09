@@ -190,6 +190,14 @@ export async function eliminarMaterialEntregable(id: string): Promise<void> {
   await actualizarEntregable(id, paraServidor as Partial<Entregable>);
 }
 
+/** Descartar (motivo) o reactivar (null). No borra nada: conserva material y estado. */
+export async function descartarEntregable(id: string, motivo: string | null): Promise<void> {
+  await actualizarEntregable(id, {
+    descartadoEn: motivo === null ? null : new Date().toISOString(),
+    motivoDescarte: motivo === null ? null : motivo.trim() || null,
+  } as unknown as Partial<Entregable>);
+}
+
 export async function eliminarEntregable(id: string): Promise<void> {
   if (esModoDemo) {
     demoStore = demoStore.filter((e) => e.id !== id);

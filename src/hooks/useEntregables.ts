@@ -18,6 +18,7 @@ import {
   actualizarCarpetaFotos,
   cambiarTipoEntregable,
   eliminarEntregable,
+  descartarEntregable,
   eliminarMaterialEntregable,
   reasignarResponsableEntregable,
   renombrarEntregable,
@@ -187,6 +188,14 @@ export function useEliminarMaterialEntregable() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => eliminarMaterialEntregable(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["entregables"] }),
+  });
+}
+
+export function useDescartarEntregable() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, motivo }: { id: string; motivo: string | null }) => descartarEntregable(id, motivo),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["entregables"] }),
   });
 }

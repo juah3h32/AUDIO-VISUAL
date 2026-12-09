@@ -16,6 +16,7 @@ import {
   contarPendientesUsuario,
   listarColaboradores,
   listarEntregables,
+  listarEntregablesDescartados,
   listarEquipoAV,
   listarPlantas,
   listarSalidas,
@@ -152,6 +153,9 @@ export function useEliminarSalida() {
 export function useEntregables() {
   useColeccionEnVivo<Entregable>("entregables", listarEntregables);
   return useQuery({ queryKey: ["entregables"], queryFn: listarEntregables });
+}
+export function useEntregablesDescartados(activo: boolean) {
+  return useQuery({ queryKey: ["entregables", "descartados"], queryFn: listarEntregablesDescartados, enabled: activo });
 }
 export const useEquipoAV = () => useQuery({ queryKey: ["equipo_av"], queryFn: listarEquipoAV });
 export const useColaboradores = () => useQuery({ queryKey: ["colaboradores"], queryFn: listarColaboradores });

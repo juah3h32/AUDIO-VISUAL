@@ -190,7 +190,9 @@ CREATE TABLE IF NOT EXISTS entregables (
   sin_guion INTEGER NOT NULL DEFAULT 0,
   indicaciones TEXT,
   ultima_actividad TEXT,
-  revisores_ids TEXT
+  revisores_ids TEXT,
+  descartado_en TEXT,
+  motivo_descarte TEXT
 );
 
 CREATE TABLE IF NOT EXISTS entregables_comentarios (

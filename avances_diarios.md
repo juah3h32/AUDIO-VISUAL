@@ -212,3 +212,4 @@ Semaforo: Verde.
 - Marcas: seccion "Otros archivos" (ej. .ai) — antes tipo otro no se mostraba.
 - Sin archivos de fuente para Hotel/Ichigo/Plaza Madero/TPC: solo nombre.
 - Logos Marcas: PNG con transparencia salia con cuadro negro (miniatura Drive). drive-thumbnail sirve original para PNG/WebP/GIF <=4MB (CSP sandbox), fondo cuadriculado; nombre tipografia libre -> nombre CSS valido; vista previa PDF rota se oculta.
+- Descartar entregable (superadmin/lider): columnas descartado_en/motivo_descarte (migracion corrida en prod, scripts/migrar-agregar-descarte.mjs). API lista excluye descartados (no cuentan en pendientes/retrasados/metricas/calendario); ?descartados=1 solo superadmin/lider. UI: boton Ban en tarjeta con motivo opcional, toggle Descartados (n) con Reactivar. No borra material.

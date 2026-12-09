@@ -15,6 +15,7 @@ const COLUMNAS: Record<string, string> = {
   fechaEnviado: "fecha_enviado", fechaEntregado: "fecha_entregado",
   fechaAprobado: "fecha_aprobado", urlPaginaWeb: "url_pagina_web", esDemo: "es_demo",
   sinGuion: "sin_guion", indicaciones: "indicaciones",
+  descartadoEn: "descartado_en", motivoDescarte: "motivo_descarte",
 };
 const COLUMNAS_JSON: Record<string, string> = {
   fotos: "fotos",
@@ -143,6 +144,8 @@ function filaAEntregable(f: Record<string, unknown>) {
     esDemo: parseBool(f.es_demo),
     ultimaActividad: parseUltimaActividad(f.ultima_actividad),
     revisoresIds: f.revisores_ids ? parseJsonArray(f.revisores_ids) : [],
+    descartadoEn: f.descartado_en ? String(f.descartado_en) : undefined,
+    motivoDescarte: f.motivo_descarte ? String(f.motivo_descarte) : undefined,
   };
 }
 
@@ -202,6 +205,8 @@ function puedeActualizar(
   if ("indicaciones" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
   // Quien revisa lo decide superadmin/lider — community no puede agregarse ni quitarse.
   if ("revisoresIds" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
+  // Descartar (ya no se subira / se cancela) o reactivar: solo superadmin/lider.
+  if (("descartadoEn" in cambios || "motivoDescarte" in cambios) && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
   // El checklist lo arma quien asigna el trabajo (agregar/redactar/borrar items) — igual que
   // puedeAsignarEntregables. El responsable (o cualquier otro rol de abajo) solo puede marcar/
   // desmarcar `hecho` de items que ya existian, nunca tocar la lista en si.
@@ -384,14 +389,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Aprobador departamental: ve todo lo que se sube (solo lectura; no edita ni aprueba).
       const veTodo = esSuperadmin(usuario) || esLiderAudiovisual(usuario) || esAprobadorDepartamental(usuario) || esGestorRequisiciones(usuario);
       // Community/gestor: solo proyectos donde el superadmin/lider lo asigno como revisor.
+      // Descartados (ya no se subiran) no salen en ninguna lista, metrica ni pendiente. Solo
+      // superadmin/lider los piden aparte (?descartados=1) para revisarlos o reactivarlos.
+      const soloDescartados = req.query.descartados === "1";
+      if (soloDescartados && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) {
+        throw new ErrorAuth(403, "No tienes permiso para ver descartados.");
+      }
+      const condDescarte = soloDescartados ? "descartado_en IS NOT NULL" : "descartado_en IS NULL";
       const filas = esRevisorAcotado(usuario)
         ? await db().execute({
-            sql: `SELECT * FROM entregables WHERE ${SQL_ENTREGABLE_DEL_REVISOR}`,
+            sql: `SELECT * FROM entregables WHERE ${SQL_ENTREGABLE_DEL_REVISOR} AND ${condDescarte}`,
             args: [usuario.id, usuario.id, usuario.id],
           })
         : veTodo
-        ? await db().execute("SELECT * FROM entregables")
-        : await db().execute({ sql: "SELECT * FROM entregables WHERE responsable_id = ?", args: [usuario.id] });
+        ? await db().execute(`SELECT * FROM entregables WHERE ${condDescarte}`)
+        : await db().execute({ sql: `SELECT * FROM entregables WHERE responsable_id = ? AND ${condDescarte}`, args: [usuario.id] });
       // "Prueba de edicion" (esDemo) solo la ven superadmin/community — ni lider (aunque "vea
       // todo") ni el responsable (aunque sea su propio entregable), para no confundirla con la
       // entrega real entre varios intentos parecidos.
