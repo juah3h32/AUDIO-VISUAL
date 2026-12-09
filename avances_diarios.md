@@ -211,3 +211,4 @@ Semaforo: Verde.
 - GRUPO ORTIZ actualizada (colores manual V3, Morganite/Helony, PDF manual). Nuevas: HOTEL PUNTA GALERÍA, ICHIGO, PLAZA MADERO, TODO PAL CAMPO. 25 archivos subidos OK. Colores/tipografias leidos de los PDF; TPC colores muestreados del logo (sin manual).
 - Marcas: seccion "Otros archivos" (ej. .ai) — antes tipo otro no se mostraba.
 - Sin archivos de fuente para Hotel/Ichigo/Plaza Madero/TPC: solo nombre.
+- Logos Marcas: PNG con transparencia salia con cuadro negro (miniatura Drive). drive-thumbnail sirve original para PNG/WebP/GIF <=4MB (CSP sandbox), fondo cuadriculado; nombre tipografia libre -> nombre CSS valido; vista previa PDF rota se oculta.

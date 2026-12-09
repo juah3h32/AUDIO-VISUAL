@@ -92,11 +92,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const data = (await metaRes.json()) as { thumbnailLink?: string; mimeType?: string; size?: string };
-  if (!data.thumbnailLink) {
+  const peso = Number(data.size ?? 0);
+  // PNG/WebP/GIF/SVG chicos (logos): la miniatura de Drive pinta la transparencia de NEGRO
+  // (logos con cuadro negro). Se manda el archivo original, que conserva la transparencia.
+  const conTransparencia = ["image/png", "image/webp", "image/gif"].includes(data.mimeType ?? "");
+  const usarOriginal = conTransparencia && peso > 0 && peso <= 4 * 1024 * 1024;
+  if (!data.thumbnailLink || usarOriginal) {
     // Drive no genero miniatura (pasa con algunas fotos grandes/HEIC/recien subidas). Para una
     // IMAGEN se manda el archivo original (hasta 25MB) — antes quedaba sin vista previa para siempre.
-    const esImagen = (data.mimeType ?? "").startsWith("image/");
-    const peso = Number(data.size ?? 0);
+    // SVG nunca se sirve tal cual desde nuestro dominio (podria traer scripts).
+    const esImagen = (data.mimeType ?? "").startsWith("image/") && data.mimeType !== "image/svg+xml";
     if (!esImagen || !(peso > 0 && peso <= 25 * 1024 * 1024)) {
       res.status(404).end();
       return;
@@ -120,6 +125,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const largo = archivo.headers.get("content-length");
     if (largo) res.setHeader("Content-Length", largo);
     res.setHeader("Cache-Control", "private, max-age=3600");
+    res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
     try {
       await pipeline(Readable.fromWeb(archivo.body as import("node:stream/web").ReadableStream), res);
     } catch {

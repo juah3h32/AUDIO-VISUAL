@@ -7,6 +7,12 @@ import { useActualizarMarca } from "@/hooks/useMarcas";
 import { useFuentesMarca } from "@/lib/fuentesMarca";
 import type { Marca, Proyecto } from "@/types";
 
+/** "Menseal Regular (logo) / Articulat CF" -> "Menseal Regular": texto libre como nombre CSS
+ * valido. Antes el texto entero era CSS invalido y el titulo heredaba la fuente de la app. */
+function nombreFuente(texto: string): string {
+  return texto.split(/[/(,]/)[0].replace(/['"\\]/g, "").trim() || "sans-serif";
+}
+
 function Swatch({ color }: { color: string }) {
   const [copiado, setCopiado] = useState(false);
   return (
@@ -78,7 +84,7 @@ export function MarcaDetalle({
     tipografiaAssets.length > 0
       ? estiloFuente(indicePrincipal)
       : marca.tipografia
-      ? { fontFamily: `${marca.tipografia}, ui-sans-serif, system-ui, sans-serif` }
+      ? { fontFamily: `'${nombreFuente(marca.tipografia)}', ui-sans-serif, system-ui, sans-serif` }
       : undefined;
 
   return (
@@ -180,7 +186,7 @@ export function MarcaDetalle({
             </div>
           ) : marca.tipografia ? (
             <div className="rounded-md border border-border bg-bg-primary p-3">
-              <p className="text-2xl" style={{ fontFamily: `${marca.tipografia}, ui-sans-serif, system-ui, sans-serif` }}>
+              <p className="text-2xl" style={{ fontFamily: `'${nombreFuente(marca.tipografia)}', ui-sans-serif, system-ui, sans-serif` }}>
                 Aa Bb Cc
               </p>
               <p className="mt-1 text-xs text-muted-foreground">{marca.tipografia}</p>
@@ -213,10 +219,10 @@ export function MarcaDetalle({
                       <img
                         src={`/api/drive-thumbnail?id=${encodeURIComponent(a.fileId ?? "")}&size=150`}
                         alt={a.nombre}
-                        className="h-14 w-14 rounded border border-border object-contain"
+                        className="fondo-cuadros h-20 w-20 rounded border border-border object-contain p-1"
                       />
                     </a>
-                    <span className="max-w-[6rem] truncate text-[10px] text-muted-foreground">{a.nombre}</span>
+                    <span className="max-w-[7rem] truncate text-[10px] text-muted-foreground" title={a.nombre}>{a.nombre}</span>
                     <BotonDescargar
                       fileId={a.fileId ?? ""}
                       nombre={a.nombre}
@@ -263,7 +269,8 @@ export function MarcaDetalle({
               {manualPdf && (
                 <img
                   src={`/api/drive-thumbnail?id=${encodeURIComponent(manualPdf.fileId ?? "")}&size=150`}
-                  alt="Vista previa del manual"
+                  alt=""
+                  onError={(e) => (e.currentTarget.style.display = "none")}
                   className="h-14 w-11 shrink-0 rounded border border-border object-cover"
                 />
               )}

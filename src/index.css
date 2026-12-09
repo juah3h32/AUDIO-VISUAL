@@ -86,6 +86,13 @@
     @apply bg-border rounded-full;
   }
 
+  /* Fondo cuadriculado claro para logos con transparencia (los blancos tambien se ven). */
+  .fondo-cuadros {
+    background-color: #ffffff;
+    background-image: conic-gradient(#eeeeee 25%, transparent 0 50%, #eeeeee 0 75%, transparent 0);
+    background-size: 12px 12px;
+  }
+
   /* Scroll sin linea visible (sigue desplazando con rueda/trackpad/tactil). */
   .sin-barra {
     scrollbar-width: none;
