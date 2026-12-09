@@ -195,3 +195,5 @@ Semaforo: Verde.
 - Toolbar Entregables: boton de mes/proyecto/orden en una linea (sin "(n)" que brincaba), conteo en el menu y = a lo que se ve (antes "(1)" y salian 2). Texto de ayuda corto.
 - Aprobador departamental: ve TODOS los entregables (servidor, antes solo los suyos = ninguno) y paginas Entregables/Proyectos. Solo lectura: no aprueba, no comenta, no edita. No queda acotado por revisores.
 - Dialogo entregable (superadmin): aprobado/entregado oculta botones vacios de preparacion (indicaciones, guion, PDF, material, tareas) tras boton "Agregar indicaciones, guion, material o tareas"; lo existente se ve siempre. Botones material en filas (logo de marca en su propia fila, una linea), tarea input+Agregar sin corte, padding derecho al panel, "vv1" -> "v1".
+- Aprobador departamental: comenta y autoriza (Aprobar / Solicitar cambios / Reabrir / Marcar entregado). Servidor: solo campos de estado (estado, aprobadorId, urlFinal(Alt), fechaAprobado/Entregado). Notificaciones de revision tambien a aprobadores. Sin boton Demo.
+- Dialogo entregable: sin lineas de scroll (clase .sin-barra) y sin scroll horizontal (overflow-x-hidden).

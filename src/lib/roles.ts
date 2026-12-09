@@ -128,7 +128,8 @@ export function puedeSubirVideos(usuario: Usuario | null): boolean {
  */
 export function puedeAprobarEntregables(usuario: Usuario | null): boolean {
   if (!usuario) return false;
-  return usuario.rol === "superadmin" || esGestorRequisiciones(usuario);
+  // Aprobador departamental tambien comenta y autoriza "listo para subir" (servidor lo acota a estado).
+  return usuario.rol === "superadmin" || usuario.rol === "aprobador_departamental" || esGestorRequisiciones(usuario);
 }
 
 /**

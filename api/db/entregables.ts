@@ -209,6 +209,16 @@ function puedeActualizar(
     if (!checklistEsSoloToggle(actual.checklist, cambios.checklist)) return false;
   }
   if (esSuperadmin(usuario) || esGestorRequisiciones(usuario)) return true;
+  // Aprobador departamental: autoriza (aprobado / correcciones / entregado), nada mas — no
+  // edita material, nombre ni urls de revision.
+  if (esAprobadorDepartamental(usuario)) {
+    const permitidos = new Set(["estado", "aprobadorId", "urlFinal", "urlFinalAlt", "fechaAprobado", "fechaEntregado"]);
+    const estadosOk = ["aprobado", "correcciones", "entregado"];
+    return (
+      Object.keys(cambios).every((k) => permitidos.has(k)) &&
+      (!("estado" in cambios) || estadosOk.includes(String(cambios.estado)))
+    );
+  }
   const nuevoEstado = typeof cambios.estado === "string" ? cambios.estado : actual.estado;
   if (esLiderAudiovisual(usuario)) return nuevoEstado === actual.estado;
   const esResponsable = usuario.id === actual.responsableId;
@@ -252,7 +262,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       if (req.method === "POST") {
-        if (!esSuperadmin(usuario) && !esGestorRequisiciones(usuario)) {
+        if (!esSuperadmin(usuario) && !esGestorRequisiciones(usuario) && !esAprobadorDepartamental(usuario)) {
           throw new ErrorAuth(403, "No tienes permiso para comentar este entregable.");
         }
         const body = cuerpoJson<{ autorId: string; autorNombre: string; texto: string; momento?: string; fotosRef?: unknown }>(req);

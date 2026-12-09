@@ -576,6 +576,7 @@ export function RevisarEntregableDialog({
           u.activo &&
           u.id !== usuario.id &&
           (u.rol === "superadmin" ||
+            u.rol === "aprobador_departamental" ||
             (esGestorRequisiciones(u) && (u.rol === "lider_audiovisual" || revisoresProyecto.includes(u.id))))
       )
       .forEach((u) => notificarA(u.id, texto));
@@ -1802,7 +1803,7 @@ export function RevisarEntregableDialog({
           <MessageSquarePlus className="inline h-3 w-3" /> en cada una.
         </p>
       )}
-      <div className={cn(layoutLado && "lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-1 lg:pr-1 scrollbar-thin")}>
+      <div className={cn(layoutLado && "lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-1 lg:pr-1 sin-barra")}>
       {galeriaFotos.length === 0 ? (
         <p className="rounded-md border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
           Sin fotos cargadas todavia.
@@ -2205,7 +2206,7 @@ export function RevisarEntregableDialog({
         // natural, `lg:self-start`) y tiene su propio tope/scroll en vh — asi queda fija en su
         // lugar mientras la galeria (bloqueGaleriaFotos) se desplaza por su cuenta, en vez de
         // arrastrarse junto con las fotos como un solo bloque.
-        esFoto && layoutLado && "lg:self-start lg:max-h-[calc(85dvh-11rem)] lg:overflow-y-auto lg:pr-1 scrollbar-thin"
+        esFoto && layoutLado && "lg:self-start lg:max-h-[calc(85dvh-11rem)] lg:overflow-y-auto lg:pr-1 sin-barra"
       )}
     >
       {/* Como debe quedar este entregable (estilo/encuadre/referencias) — lo primero que ve el
@@ -2313,7 +2314,7 @@ export function RevisarEntregableDialog({
               </button>
               {mostrandoGuion && (
                 <div className="space-y-2">
-                  <div className="max-h-[40dvh] overflow-y-auto rounded-md scrollbar-thin">
+                  <div className="max-h-[40dvh] overflow-y-auto rounded-md sin-barra">
                     <VistaPreviaGuion guion={guionVinculado} />
                   </div>
                   <Button type="button" variant="outline" className="w-full" onClick={onCopiarGuion}>
@@ -2419,7 +2420,7 @@ export function RevisarEntregableDialog({
               </button>
               {mostrandoDialogo && (
                 <div className="space-y-2">
-                  <div className="max-h-[40dvh] overflow-y-auto rounded-md border border-border p-3 scrollbar-thin">
+                  <div className="max-h-[40dvh] overflow-y-auto rounded-md border border-border p-3 sin-barra">
                     <DialogoFormateado texto={entregable.dialogoTexto} />
                   </div>
                   <div className="flex gap-2">
@@ -2760,7 +2761,7 @@ export function RevisarEntregableDialog({
         <Label>Observaciones</Label>
         <div
           className={cn(
-            "space-y-3 overflow-y-auto rounded-md border border-border bg-bg-secondary/40 p-3 scrollbar-thin",
+            "space-y-3 overflow-y-auto rounded-md border border-border bg-bg-secondary/40 p-3 sin-barra",
             layoutLado ? "max-h-56 lg:max-h-[46dvh]" : "max-h-56"
           )}
         >
@@ -3283,8 +3284,8 @@ export function RevisarEntregableDialog({
             // ya probado en video, diseño y el propio lightbox) — no depende de la altura del
             // padre, asi que no se puede "romper" por la cadena de flexbox.
             layoutLado
-              ? "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto lg:flex-row lg:items-stretch lg:gap-6"
-              : "space-y-4 overflow-y-auto"
+              ? "sin-barra flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden lg:flex-row lg:items-stretch lg:gap-6"
+              : "sin-barra space-y-4 overflow-y-auto overflow-x-hidden"
           )}
         >
           {esFoto ? bloqueGaleriaFotos : bloqueVideo}
@@ -3415,7 +3416,7 @@ export function RevisarEntregableDialog({
                 parte del mismo sistema, no como un cuadro de chat aparte. */}
             <div className="min-h-0 shrink-0 space-y-3 border-t border-white/10 bg-white/[0.03] p-3.5">
               {comentariosDeFotoAmpliada.length > 0 && (
-                <div className="max-h-48 space-y-2.5 overflow-y-auto pr-1 scrollbar-thin">
+                <div className="max-h-48 space-y-2.5 overflow-y-auto pr-1 sin-barra">
                   {comentariosDeFotoAmpliada.map((c) => (
                     <div key={c.id} className="flex items-start gap-2">
                       <Avatar className="h-6 w-6 shrink-0">

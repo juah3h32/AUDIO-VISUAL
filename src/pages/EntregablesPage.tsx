@@ -444,7 +444,7 @@ export function EntregablesPage() {
               {/* El backend ya solo manda "pruebas de edicion" (esDemo) a superadmin/community —
                   aun asi se quedan ocultas por default en el Kanban normal; este boton las trae
                   de vuelta cuando de verdad se quieren revisar. */}
-              {puedeAprobarEntregables(usuario) && (
+              {puedeAprobarEntregables(usuario) && usuario?.rol !== "aprobador_departamental" && (
                 <button
                   type="button"
                   onClick={() => setMostrarDemo((v) => !v)}

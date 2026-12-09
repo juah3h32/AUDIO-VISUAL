@@ -86,6 +86,14 @@
     @apply bg-border rounded-full;
   }
 
+  /* Scroll sin linea visible (sigue desplazando con rueda/trackpad/tactil). */
+  .sin-barra {
+    scrollbar-width: none;
+  }
+  .sin-barra::-webkit-scrollbar {
+    display: none;
+  }
+
   /* Overlay de dialogo: un solo token para no tener que repetir `dark:bg-black/65`. */
   .av-overlay {
     background-color: rgb(var(--av-overlay) / var(--av-overlay-opacity));
