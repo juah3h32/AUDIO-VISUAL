@@ -269,22 +269,40 @@ export function EntregablesPage() {
   }, [entregables, proyectos, mostrarDemo]);
 
   // Opciones del filtro: cada mes con entregables (mas reciente primero) + el mes actual
-  // aunque este vacio. Conteo = cuantos caen en ese mes (sin trabajo activo arrastrado).
+  // aunque este vacio. Conteo = lo mismo que se ve al elegir ese mes (en el mes actual incluye
+  // el trabajo activo) — antes decia "(1)" y la lista mostraba 2.
   const opcionesMes = useMemo(() => {
-    const conteo = new Map<string, number>();
-    conteo.set(claveMes(new Date()), 0);
-    entregables
-      .filter((e) => mostrarDemo || !e.esDemo)
-      .forEach((e) => {
-        const f = fechaDeOrden(e);
-        if (f.getFullYear() < 2000) return; // sin ninguna fecha valida
-        const k = claveMes(f);
-        conteo.set(k, (conteo.get(k) ?? 0) + 1);
-      });
-    return [...conteo.entries()]
-      .sort(([a], [b]) => b.localeCompare(a))
-      .map(([clave, n]) => ({ clave, etiqueta: etiquetaMes(mesDeClave(clave)), n }));
+    const hoy = new Date();
+    const visibles = entregables.filter((e) => mostrarDemo || !e.esDemo);
+    const claves = new Set<string>([claveMes(hoy)]);
+    visibles.forEach((e) => {
+      const f = fechaDeOrden(e);
+      if (f.getFullYear() >= 2000) claves.add(claveMes(f));
+    });
+    return [...claves]
+      .sort((a, b) => b.localeCompare(a))
+      .map((clave) => ({
+        clave,
+        etiqueta: etiquetaMes(mesDeClave(clave)),
+        n: visibles.filter((e) => coincideFiltroPeriodo(e, clave, hoy)).length,
+      }));
   }, [entregables, mostrarDemo]);
+
+  // Texto del boton: solo el nombre, sin conteo (el "(n)" brincaba a otra linea).
+  const etiquetaFiltroPeriodo =
+    filtroPeriodo === "todos"
+      ? "Todo"
+      : filtroPeriodo === "semana"
+      ? "Esta semana"
+      : filtroPeriodo === "semana_pasada"
+      ? "Semana pasada"
+      : etiquetaMes(mesDeClave(filtroPeriodo));
+  const etiquetaFiltroProyecto =
+    filtroProyecto === "todos"
+      ? "Todos los proyectos"
+      : filtroProyecto === SIN_PROYECTO_VALOR
+      ? "Sin proyecto"
+      : proyectos.find((p) => p.id === filtroProyecto)?.nombre ?? "Proyecto eliminado";
 
   // Solo quien ya aparece como responsable de algo — no tiene caso listar a todo el catalogo
   // de usuarios (invitados, gestores de venta, etc.) en un filtro pensado para ver trabajo hecho.
@@ -352,8 +370,10 @@ export function EntregablesPage() {
           <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               <Select value={filtroPeriodo} onValueChange={(v) => setFiltroPeriodo(v as FiltroPeriodoEntregables)}>
-                <SelectTrigger className="w-full sm:w-44">
-                  <SelectValue />
+                <SelectTrigger className="w-full gap-2 sm:w-48" title="Periodo">
+                  <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
+                    <SelectValue>{etiquetaFiltroPeriodo}</SelectValue>
+                  </span>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="todos">Todo</SelectItem>
@@ -361,28 +381,32 @@ export function EntregablesPage() {
                   <SelectItem value="semana_pasada">Semana pasada</SelectItem>
                   {opcionesMes.map((m) => (
                     <SelectItem key={m.clave} value={m.clave}>
-                      {m.etiqueta} ({m.n})
+                      {m.etiqueta} <span className="ml-1 text-xs text-muted-foreground">{m.n}</span>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               <Select value={filtroProyecto} onValueChange={elegirProyecto}>
-                <SelectTrigger className="w-full sm:w-52">
-                  <SelectValue placeholder="Todos los proyectos" className="min-w-0 flex-1 truncate whitespace-nowrap text-left" />
+                <SelectTrigger className="w-full gap-2 sm:w-52" title="Proyecto">
+                  <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
+                    <SelectValue>{etiquetaFiltroProyecto}</SelectValue>
+                  </span>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="todos">Todos los proyectos</SelectItem>
                   <SelectItem value={SIN_PROYECTO_VALOR}>Sin proyecto</SelectItem>
                   {opcionesProyecto.map((p) => (
                     <SelectItem key={p.id} value={p.id}>
-                      {p.nombre} ({p.n})
+                      {p.nombre} <span className="ml-1 text-xs text-muted-foreground">{p.n}</span>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               <Select value={orden} onValueChange={(v) => setOrden(v as OrdenEntregables)}>
-                <SelectTrigger className="w-full sm:w-44" title="Ordenar">
-                  <SelectValue />
+                <SelectTrigger className="w-full gap-2 sm:w-44" title="Ordenar">
+                  <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
+                    <SelectValue />
+                  </span>
                 </SelectTrigger>
                 <SelectContent>
                   {(Object.keys(ORDEN_LABELS) as OrdenEntregables[]).map((k) => (
@@ -442,7 +466,7 @@ export function EntregablesPage() {
               {puedeAsignarEntregables(usuario) && <NuevoEntregableDialog />}
             </div>
             <p className="w-full text-[11px] text-muted-foreground">
-              Orden por default: ultima modificacion arriba; "Nombre" ordena cap-1, cap-2, cap-10. Elegir proyecto muestra todos sus videos (cualquier mes). El mes/semana usa la fecha de la ultima subida, correccion o aprobacion; en el periodo actual el trabajo activo siempre aparece.
+              El mes cuenta el ultimo cambio (subida, correccion o aprobacion). Lo pendiente o en revision siempre sale en el mes actual.
             </p>
           </div>
           {isLoading ? (
