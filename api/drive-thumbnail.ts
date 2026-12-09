@@ -1,5 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { GoogleAuth } from "google-auth-library";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { ErrorAuth, requerirSesion } from "./_shared/session.js";
 
 /**
@@ -60,24 +62,69 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  let metaRes: Response;
-  try {
-    metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=thumbnailLink&supportsAllDrives=true`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  } catch {
-    res.status(502).end();
+  // Con una galeria de 30+ fotos el navegador pide 30+ miniaturas a la vez y Drive responde
+  // 403/429 (limite de tasa) a algunas -> se quedaban en "Procesando..." / "Sin vista previa".
+  // Se reintenta aqui con espera corta antes de fallar.
+  const pedirMeta = async (): Promise<Response | null> => {
+    for (let i = 0; i < 4; i++) {
+      try {
+        const r = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=thumbnailLink,mimeType,size&supportsAllDrives=true`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (r.ok || ![403, 429, 500, 502, 503, 504].includes(r.status)) return r;
+      } catch {
+        // red: reintentar
+      }
+      await new Promise((ok) => setTimeout(ok, 400 * 2 ** i + Math.random() * 300));
+    }
+    return null;
+  };
+
+  const metaRes = await pedirMeta();
+  if (!metaRes) {
+    res.status(503).end();
     return;
   }
-
   if (!metaRes.ok) {
     res.status(metaRes.status).end();
     return;
   }
 
-  const data = (await metaRes.json()) as { thumbnailLink?: string };
+  const data = (await metaRes.json()) as { thumbnailLink?: string; mimeType?: string; size?: string };
   if (!data.thumbnailLink) {
-    res.status(404).end();
+    // Drive no genero miniatura (pasa con algunas fotos grandes/HEIC/recien subidas). Para una
+    // IMAGEN se manda el archivo original (hasta 25MB) — antes quedaba sin vista previa para siempre.
+    const esImagen = (data.mimeType ?? "").startsWith("image/");
+    const peso = Number(data.size ?? 0);
+    if (!esImagen || !(peso > 0 && peso <= 25 * 1024 * 1024)) {
+      res.status(404).end();
+      return;
+    }
+    let archivo: Response;
+    try {
+      archivo = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+    } catch {
+      res.status(502).end();
+      return;
+    }
+    if (!archivo.ok || !archivo.body) {
+      res.status(archivo.ok ? 404 : archivo.status).end();
+      return;
+    }
+    res.status(200);
+    res.setHeader("Content-Type", archivo.headers.get("content-type") ?? data.mimeType ?? "image/jpeg");
+    const largo = archivo.headers.get("content-length");
+    if (largo) res.setHeader("Content-Length", largo);
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    try {
+      await pipeline(Readable.fromWeb(archivo.body as import("node:stream/web").ReadableStream), res);
+    } catch {
+      // cliente cerro la conexion
+    }
     return;
   }
 
@@ -87,6 +134,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const sizeParam = Number(req.query.size);
   const size = Number.isFinite(sizeParam) ? Math.min(2000, Math.max(100, Math.round(sizeParam))) : 400;
   const miniaturaGrande = data.thumbnailLink.replace(/=s\d+$/, `=s${size}`);
-  res.setHeader("Cache-Control", "private, max-age=3600");
+  // Cache corto: el thumbnailLink de Drive caduca; con 1h el navegador podia seguir usando un
+  // redirect a un link ya vencido (imagen rota).
+  res.setHeader("Cache-Control", "private, max-age=600");
   res.redirect(302, miniaturaGrande);
 }

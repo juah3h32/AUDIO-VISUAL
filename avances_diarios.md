@@ -189,3 +189,6 @@ Semaforo: Verde.
 - Revisores por entregable: columna `entregables.revisores_ids` (migracion corrida en prod). Sirve para entregables sin proyecto o para sumar revisor extra. Se asigna al crear (Nuevo entregable) y en el dialogo del entregable (superadmin/lider). Community ve: revisores del proyecto + del entregable. Community no puede cambiar revisores (403).
 - Badge "Sin revisor" en tarjetas de Entregables (superadmin/lider).
 - Varios revisores por proyecto ya soportado (chips multiples).
+- Captura usuario (Entregables con "Esta semana" y texto viejo) = version vieja en cache del service worker. Fix: `main.tsx` busca version nueva cada 15 min y al volver a la pestaña; al activarse recarga sola (no si hay subida en curso o alguien escribe). Default ya es mes actual.
+- Galeria de fotos cortada abajo: tope propio `calc(85dvh-11rem)` y galeria flex-1 min-h-0 (antes 68dvh solo para fotos + encabezado > dialogo). Observaciones mismo tope.
+- Fotos sin vista previa ("Procesando..."): `api/drive-thumbnail.ts` reintenta 403/429/5xx de Drive (limite de tasa con 30+ fotos a la vez); si Drive no genero miniatura y es imagen <=25MB manda el original. Cache del redirect 10 min (link de Drive caduca). Cliente reintenta 6 veces. maxDuration 60s.

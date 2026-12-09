@@ -1692,7 +1692,11 @@ export function RevisarEntregableDialog({
         "flex flex-col gap-3",
         // Ancho EXPLICITO: el dialogo (`lg:w-fit`) se ajusta al contenido; sin esto el grid se
         // encoge a su min-content.
-        layoutLado && "w-full lg:w-[min(1400px,78vw)]"
+        layoutLado && "w-full lg:w-[min(1400px,78vw)]",
+        // Alto tope propio = alto del dialogo (85dvh) menos encabezado. Antes la galeria tenia
+        // 68dvh SOLO para las fotos, sin contar barra/aviso/encabezado: se pasaba del dialogo y
+        // la ultima fila quedaba cortada. Ahora la galeria toma lo que sobra (flex-1 min-h-0).
+        layoutLado && "lg:max-h-[calc(85dvh-11rem)]"
       )}
     >
       <input ref={inputReemplazoRef} type="file" accept="image/*" className="hidden" onChange={onReemplazarFoto} />
@@ -1787,12 +1791,12 @@ export function RevisarEntregableDialog({
         </div>
       )}
       {puedeComentar && !yaResuelto && galeriaFotos.length > 0 && !modoEditarGaleria && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="shrink-0 text-[11px] text-muted-foreground">
           Toca una foto para verla grande y comentar. Para una misma observacion en varias, usa{" "}
           <MessageSquarePlus className="inline h-3 w-3" /> en cada una.
         </p>
       )}
-      <div className={cn(layoutLado && "lg:max-h-[68dvh] lg:overflow-y-auto lg:pr-1 scrollbar-thin")}>
+      <div className={cn(layoutLado && "lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-1 lg:pr-1 scrollbar-thin")}>
       {galeriaFotos.length === 0 ? (
         <p className="rounded-md border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
           Sin fotos cargadas todavia.
@@ -2195,7 +2199,7 @@ export function RevisarEntregableDialog({
         // natural, `lg:self-start`) y tiene su propio tope/scroll en vh — asi queda fija en su
         // lugar mientras la galeria (bloqueGaleriaFotos) se desplaza por su cuenta, en vez de
         // arrastrarse junto con las fotos como un solo bloque.
-        esFoto && layoutLado && "lg:self-start lg:max-h-[68dvh] lg:overflow-y-auto lg:pr-1 scrollbar-thin"
+        esFoto && layoutLado && "lg:self-start lg:max-h-[calc(85dvh-11rem)] lg:overflow-y-auto lg:pr-1 scrollbar-thin"
       )}
     >
       {/* Como debe quedar este entregable (estilo/encuadre/referencias) — lo primero que ve el

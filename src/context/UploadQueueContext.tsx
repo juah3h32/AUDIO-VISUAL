@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { useEffect, createContext, useCallback, useContext, useState, type ReactNode } from "react";
 
 export interface TareaSubida {
   id: string;
@@ -29,6 +29,10 @@ const UploadQueueContext = createContext<UploadQueueValue | null>(null);
  */
 export function UploadQueueProvider({ children }: { children: ReactNode }) {
   const [tareas, setTareas] = useState<TareaSubida[]>([]);
+  // Para main.tsx: no recargar por version nueva mientras hay una subida en curso.
+  useEffect(() => {
+    (window as unknown as { __subidasActivas?: boolean }).__subidasActivas = tareas.some((t) => t.estado === "subiendo");
+  }, [tareas]);
 
   const iniciarTarea = useCallback((nombre: string) => {
     const id = `up-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

@@ -12,6 +12,33 @@ import "./index.css";
 // de "Algo salio mal" al cambiar de pagina, se recarga sola con la version nueva.
 window.addEventListener("vite:preloadError", () => window.location.reload());
 
+// Pestañas abiertas por dias seguian con la version vieja (service worker en cache): filtros y
+// pantallas viejas aunque ya hubiera deploy nuevo. Se busca version nueva cada 15 min y al volver
+// a la pestaña; cuando el SW nuevo toma control, se recarga una sola vez.
+if ("serviceWorker" in navigator) {
+  const habiaControl = Boolean(navigator.serviceWorker.controller);
+  let recargando = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!habiaControl || recargando) return;
+    recargando = true;
+    // Sin cortar una subida ni lo que alguien esta escribiendo (observacion, etc.).
+    const seguro = () => {
+      const subiendo = (window as unknown as { __subidasActivas?: boolean }).__subidasActivas;
+      const el = document.activeElement;
+      const escribiendo = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+      return !subiendo && (!escribiendo || document.visibilityState === "hidden");
+    };
+    const intentar = () => (seguro() ? window.location.reload() : setTimeout(intentar, 5000));
+    intentar();
+  });
+  const buscarVersion = () =>
+    navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => undefined);
+  setInterval(buscarVersion, 15 * 60_000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") buscarVersion();
+  });
+}
+
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: 1 } },
 });

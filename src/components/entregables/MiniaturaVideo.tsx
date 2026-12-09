@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 // existe todavia) — antes, al primer fallo, se quedaba en "Sin vista previa" para siempre en
 // esa sesion aunque la miniatura ya estuviera lista segundos despues. Reintenta unas veces con
 // espera creciente antes de rendirse de verdad.
-const RETRASOS_REINTENTO_MS = [4000, 8000, 15000, 30000];
+const RETRASOS_REINTENTO_MS = [2000, 4000, 8000, 15000, 30000, 60000];
 
 /**
  * Miniatura real del video (la que ya genera Drive) para usar en tarjetas/listas.
