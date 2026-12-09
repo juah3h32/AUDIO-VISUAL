@@ -205,3 +205,9 @@ Semaforo: Verde.
 - Retrasado = compromiso vencido y NUNCA entregado. Si ya se subio/envio una vez (aunque este en correcciones) ya no cuenta. Resumen semanal: cumplida = ya entregada (A tiempo/Tarde por primera entrega), muestra si esta en revision/correcciones. Helper `yaSeEntrego` en periodo.ts.
 - Carga de trabajo (Inicio, Equipo, Header): en vez de "N atrasadas" muestra "pendientes/activas" (ej. 1/3 pendientes). `yaEntregoMaterial` (metricas.ts) alineado: fotos, diseño, enviado, revision o correcciones = ya entregado -> no atrasado (Inicio: Entregas atrasadas / Tareas atrasadas).
 - Entregables UI: tarjetas mismo alto (132px, etiquetas en una linea, nombre en 1 linea, prioridad solo si no es Media). Cargar historico / Nuevo entregable a la derecha de las pestañas (filtros en una sola linea).
+
+## 2026-12-09 — Manuales de identidad cargados (Marcas)
+- Fuente: /Users/usuario/Documents/MANUALES. Script idempotente `scripts/cargar-manuales-marca.mjs` (Drive cuenta central AV Control/<marca>/Logos|Manual|Otros, compartido por link, filas en marcas/assets_marca).
+- GRUPO ORTIZ actualizada (colores manual V3, Morganite/Helony, PDF manual). Nuevas: HOTEL PUNTA GALERÍA, ICHIGO, PLAZA MADERO, TODO PAL CAMPO. 25 archivos subidos OK. Colores/tipografias leidos de los PDF; TPC colores muestreados del logo (sin manual).
+- Marcas: seccion "Otros archivos" (ej. .ai) — antes tipo otro no se mostraba.
+- Sin archivos de fuente para Hotel/Ichigo/Plaza Madero/TPC: solo nombre.

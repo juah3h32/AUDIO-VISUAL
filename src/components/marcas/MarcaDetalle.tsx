@@ -229,6 +229,28 @@ export function MarcaDetalle({
           )}
         </section>
 
+        {/* Editables y demas (ej. .ai del logo) — antes se guardaban pero no se veian en ningun lado. */}
+        {marca.assets.some((a) => a.tipo === "otro") && (
+          <section className="rounded-lg border border-border bg-bg-secondary/40 p-4">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Otros archivos</p>
+            <div className="space-y-1.5">
+              {marca.assets
+                .filter((a) => a.tipo === "otro")
+                .map((a) => (
+                  <div key={a.id} className="flex items-center justify-between gap-2 rounded-md border border-border bg-bg-primary px-2.5 py-1.5 text-xs">
+                    <span className="truncate" title={a.nombre}>{a.nombre}</span>
+                    <BotonDescargar
+                      fileId={a.fileId ?? ""}
+                      nombre={a.nombre}
+                      iconClassName="h-3 w-3"
+                      className="flex shrink-0 items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[10px] font-medium hover:bg-bg-secondary disabled:opacity-70"
+                    />
+                  </div>
+                ))}
+            </div>
+          </section>
+        )}
+
         {marca.manualUrl && (
           <section className="rounded-lg border border-border bg-bg-secondary/40 p-4">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Manual de identidad</p>
