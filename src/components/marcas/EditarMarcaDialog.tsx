@@ -2,7 +2,8 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Plus, Trash2, Upload, X } from "lucide-react";
+import { Pipette, Plus, Trash2, Upload, X } from "lucide-react";
+import { coloresDeImagen } from "@/lib/coloresLogo";
 import { useActualizarMarca } from "@/hooks/useMarcas";
 import { subirArchivoCentralizado } from "@/services/driveService";
 import { mensajeErrorAuth } from "@/lib/authErrors";
@@ -43,6 +44,35 @@ export function EditarMarcaDialog({
   const [assets, setAssets] = useState<AssetMarca[]>(marca.assets);
   const [manualUrl, setManualUrl] = useState<string | undefined>(marca.manualUrl);
   const [subiendo, setSubiendo] = useState<"logo" | "manual" | "tipografia" | null>(null);
+  const [sacandoColores, setSacandoColores] = useState(false);
+  const [errorColores, setErrorColores] = useState<string | null>(null);
+  // Paleta a partir de los logos cargados (sin manual): junta los colores de todos los logos,
+  // sin repetir, el mas presente primero.
+  const sacarColoresDelLogo = async () => {
+    const logos = assets.filter((a) => a.tipo === "logo" && a.fileId);
+    if (logos.length === 0) return;
+    setSacandoColores(true);
+    setErrorColores(null);
+    try {
+      const todos: string[] = [];
+      for (const l of logos.slice(0, 6)) {
+        const cs = await coloresDeImagen(`/api/drive-thumbnail?id=${encodeURIComponent(l.fileId!)}&size=300`).catch(() => []);
+        for (const c of cs) {
+          const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+          const a = rgb(c);
+          const repetido = todos.some((t) => {
+            const x = rgb(t);
+            return Math.hypot(a[0] - x[0], a[1] - x[1], a[2] - x[2]) < 48;
+          });
+          if (!repetido) todos.push(c);
+        }
+      }
+      if (todos.length === 0) setErrorColores("No se pudieron leer colores de los logos.");
+      else setColores(todos.slice(0, 8));
+    } finally {
+      setSacandoColores(false);
+    }
+  };
   const inputLogoRef = useRef<HTMLInputElement>(null);
   const inputManualRef = useRef<HTMLInputElement>(null);
   const inputTipografiaRef = useRef<HTMLInputElement>(null);
@@ -234,7 +264,16 @@ export function EditarMarcaDialog({
               <Button type="button" variant="outline" size="sm" onClick={() => setColores((prev) => [...prev, "#000000"])}>
                 <Plus className="h-3.5 w-3.5" /> Color
               </Button>
+              {assets.some((a) => a.tipo === "logo" && a.fileId) && (
+                <Button type="button" variant="outline" size="sm" disabled={sacandoColores} onClick={sacarColoresDelLogo}>
+                  <Pipette className="h-3.5 w-3.5" /> {sacandoColores ? "Leyendo logos..." : "Sacar colores del logo"}
+                </Button>
+              )}
             </div>
+            <p className="text-[11px] text-muted-foreground">
+              "Sacar colores del logo" reemplaza la paleta con los colores de los logos cargados. Revisa y guarda.
+            </p>
+            {errorColores && <p className="text-xs text-destructive">{errorColores}</p>}
           </div>
 
           <div className="space-y-1.5">
