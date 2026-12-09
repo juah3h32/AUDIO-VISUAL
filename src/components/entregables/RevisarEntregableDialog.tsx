@@ -207,6 +207,8 @@ export function RevisarEntregableDialog({
   const reasignarResponsable = useReasignarResponsableEntregable();
   const asignarRevisores = useAsignarRevisoresEntregable();
   const [revisoresLocal, setRevisoresLocal] = useState<string[] | null>(null);
+  // Aprobado/entregado: se esconden los botones VACIOS de preparacion (guion, material, tareas).
+  const [verPreparacion, setVerPreparacion] = useState(false);
   // Valor optimista hasta que llegue el entregable actualizado del servidor.
   const revisoresServidor = (entregable?.revisoresIds ?? []).join(",");
   useEffect(() => setRevisoresLocal(null), [revisoresServidor, entregable?.id]);
@@ -474,6 +476,10 @@ export function RevisarEntregableDialog({
   // Ya no hay nada que corregir — las observaciones de correcciones pasadas ya no aportan,
   // se reemplazan por la info de que ya quedo aprobado/entregado.
   const yaResuelto = entregable.estado === "aprobado" || entregable.estado === "entregado";
+  // Botones para AGREGAR preparacion (indicaciones, guion, PDF, material, tareas): superadmin/lider,
+  // y en un trabajo ya aprobado/entregado solo si lo pide ("Agregar guion, material o tareas").
+  // Lo que ya existe se sigue mostrando siempre.
+  const editarPrep = puedeAsignarEntregables(usuario) && (!yaResuelto || verPreparacion);
   // Solo quien aprueba (community/superadmin) comenta — el colaborador (responsable) solo VE
   // las observaciones que le dejan y sube el video de nuevo si piden cambios, no comenta su
   // propio material. Mismo criterio que ya se aplico en guiones (puedeComentarGuion).
@@ -2194,7 +2200,7 @@ export function RevisarEntregableDialog({
     <div
       className={cn(
         "space-y-4",
-        layoutLado && "min-w-0 flex-1 lg:min-w-[360px] lg:max-w-md",
+        layoutLado && "min-w-0 flex-1 lg:min-w-[360px] lg:max-w-md lg:pr-2",
         // En fotografia, esta columna NO se estira con `items-stretch` (se queda en su alto
         // natural, `lg:self-start`) y tiene su propio tope/scroll en vh — asi queda fija en su
         // lugar mientras la galeria (bloqueGaleriaFotos) se desplaza por su cuenta, en vez de
@@ -2205,7 +2211,16 @@ export function RevisarEntregableDialog({
       {/* Como debe quedar este entregable (estilo/encuadre/referencias) — lo primero que ve el
           responsable al abrir el entregable. Solo superadmin/lider la escriben; se oculta para
           todos los demas si esta vacia (nada que mostrar). */}
-      {(entregable.indicaciones || puedeAsignarEntregables(usuario)) && (
+      {puedeAsignarEntregables(usuario) && yaResuelto && (
+        <button
+          type="button"
+          onClick={() => setVerPreparacion((v) => !v)}
+          className="w-full rounded-md border border-dashed border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-bg-secondary hover:text-foreground"
+        >
+          {verPreparacion ? "Ocultar opciones para agregar" : "Agregar indicaciones, guion, material o tareas"}
+        </button>
+      )}
+      {(entregable.indicaciones || editarPrep) && (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <Label className="flex items-center gap-1.5">
@@ -2326,7 +2341,7 @@ export function RevisarEntregableDialog({
           abajo (dialogo pegado y PDF) para no mostrarle al responsable botones vacios de algo
           que nunca va a existir en este video. Solo se ofrece mientras no haya guion cargado
           (si ya hay uno, quitarlo primero tiene mas sentido que "marcar sin guion" encima). */}
-      {puedeAsignarEntregables(usuario) && !guionVinculado && !entregable.dialogoTexto && !entregable.guionPdf && (
+      {editarPrep && !guionVinculado && !entregable.dialogoTexto && !entregable.guionPdf && (
         <div className="flex items-center justify-between gap-2 rounded-md border border-dashed border-border px-2.5 py-1.5 text-xs text-muted-foreground">
           <span>{entregable.sinGuion ? 'Marcado como "sin guion".' : "Este entregable no lleva guion?"}</span>
           <Button
@@ -2345,9 +2360,9 @@ export function RevisarEntregableDialog({
           del bloque de arriba (que vincula un Guion ya aprobado); solo se ofrece mientras no haya
           uno vinculado, para no mostrar dos fuentes de dialogo a la vez. Solo superadmin/lider
           pueden PEGAR o EDITAR — cualquiera con acceso al dialogo puede ver/copiar uno ya pegado. */}
-      {!entregable.sinGuion && puedeVincularGuion && !guionVinculado && (entregable.dialogoTexto || puedeAsignarEntregables(usuario)) && (
+      {!entregable.sinGuion && puedeVincularGuion && !guionVinculado && (entregable.dialogoTexto || editarPrep) && (
         <div className="space-y-2">
-          {!editandoDialogo && !entregable.dialogoTexto && puedeAsignarEntregables(usuario) && (
+          {!editandoDialogo && !entregable.dialogoTexto && editarPrep && (
             <Button
               type="button"
               variant="outline"
@@ -2442,7 +2457,7 @@ export function RevisarEntregableDialog({
           boton para subirlo y otro para verlo, nada mas. Visible si ya hay PDF, o si puede
           subirlo. No aplica a diseño grafico ni a cambios en pagina web (`esImagenUnica`) — ahi
           no hay dialogo/guion que grabar, es una imagen o un cambio en vivo. */}
-      {!entregable.sinGuion && !esImagenUnica && (puedeAsignarEntregables(usuario) || entregable.guionPdf) && (
+      {!entregable.sinGuion && !esImagenUnica && (editarPrep || entregable.guionPdf) && (
         <div className="space-y-2">
           <Label className="flex items-center gap-1.5">
             <FileText className="h-3.5 w-3.5" /> Guion (PDF)
@@ -2500,7 +2515,7 @@ export function RevisarEntregableDialog({
       {/* Footage crudo, brief, fotos de referencia... insumo para PRODUCIR el entregable, no el
           material final (eso es urlRevision/urlFinal/fotos). Solo lider/superadmin suben o
           quitan; cualquiera con acceso al dialogo puede descargar. */}
-      {(puedeAsignarEntregables(usuario) || (entregable.materialesApoyo?.length ?? 0) > 0) && (
+      {(editarPrep || (entregable.materialesApoyo?.length ?? 0) > 0) && (
         <div className="space-y-2">
           <Label className="flex items-center gap-1.5">
             <Download className="h-3.5 w-3.5" /> Material de apoyo
@@ -2564,7 +2579,7 @@ export function RevisarEntregableDialog({
               </div>
             );
           })}
-          {puedeAsignarEntregables(usuario) && (
+          {editarPrep && (
             <>
               <input ref={inputApoyoRef} type="file" className="hidden" onChange={onSubirMaterialApoyo} />
               {/* Con que etiqueta se agrega lo siguiente — aplica a "Subir archivo" y "Pegar link",
@@ -2582,12 +2597,12 @@ export function RevisarEntregableDialog({
                   ))}
                 </SelectContent>
               </Select>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="flex-1"
+                  className="flex-1 whitespace-nowrap"
                   onClick={() => inputApoyoRef.current?.click()}
                   disabled={subiendoApoyo}
                 >
@@ -2598,18 +2613,18 @@ export function RevisarEntregableDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="flex-1"
+                  className="flex-1 whitespace-nowrap"
                   onClick={() => setPegandoLinkApoyo((v) => !v)}
                 >
                   <Link2 className="h-3.5 w-3.5" /> Pegar link de Drive
                 </Button>
                 {logosDisponibles.length > 0 && (
                   <Select value="" onValueChange={onUsarLogoMarca}>
-                    <SelectTrigger className="h-9 flex-1 text-sm">
-                      <div className="flex items-center gap-1.5">
-                        <Sparkles className="h-3.5 w-3.5" />
-                        <SelectValue placeholder="Usar logo de marca" />
-                      </div>
+                    <SelectTrigger className="h-8 w-full gap-1.5 text-xs font-medium">
+                      <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        <SelectValue placeholder="Agregar logo de la marca" />
+                      </span>
                     </SelectTrigger>
                     <SelectContent>
                       {logosDisponibles.map(({ marcaNombre, asset }) => (
@@ -2663,7 +2678,7 @@ export function RevisarEntregableDialog({
       )}
       {/* Subtareas: solo lider/superadmin agregan/borran items, el responsable (o cualquiera con
           acceso al dialogo) solo los marca/desmarca — ver puedeAsignarEntregables/esResponsable. */}
-      {(puedeAsignarEntregables(usuario) || (entregable.checklist?.length ?? 0) > 0) && (
+      {(editarPrep || (entregable.checklist?.length ?? 0) > 0) && (
         <div className="space-y-2">
           <Label className="flex items-center gap-1.5">
             <ListChecks className="h-3.5 w-3.5" /> Tareas
@@ -2690,9 +2705,10 @@ export function RevisarEntregableDialog({
               )}
             </div>
           ))}
-          {puedeAsignarEntregables(usuario) && (
+          {editarPrep && (
             <div className="flex gap-1.5">
               <Input
+                className="min-w-0 flex-1"
                 value={nuevoItemChecklist}
                 onChange={(e) => setNuevoItemChecklist(e.target.value)}
                 onKeyDown={(e) => {
@@ -2707,6 +2723,7 @@ export function RevisarEntregableDialog({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="h-10 shrink-0"
                 onClick={onAgregarItemChecklist}
                 disabled={actualizarChecklist.isPending || !nuevoItemChecklist.trim()}
               >
@@ -3222,7 +3239,7 @@ export function RevisarEntregableDialog({
             ) : (
               `Responsable: ${nombreResponsable}`
             )}{" "}
-            · v{entregable.version}
+            · v{String(entregable.version).replace(/^v+/i, "")}
           </span>
           {puedeAsignarEntregables(usuario) && (
             <div className="mt-1.5 flex w-full flex-wrap items-center gap-1.5">
