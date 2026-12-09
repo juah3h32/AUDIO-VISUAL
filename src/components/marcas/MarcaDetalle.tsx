@@ -1,21 +1,11 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { BotonDescargar } from "@/components/BotonDescargar";
 import { Check, Copy, ExternalLink, FileText, Pencil, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useActualizarMarca } from "@/hooks/useMarcas";
+import { useFuentesMarca } from "@/lib/fuentesMarca";
 import type { Marca, Proyecto } from "@/types";
-
-/** `@font-face` necesita bytes crudos, no la pagina de vista de Drive — `/api/drive-video` ya
- * sirve eso mismo origen, autenticado por cookie de sesion (confirmado: lo usa el reproductor
- * de video y el boton de descarga de logos con el mismo endpoint). */
-function formatoFuente(nombre: string): string {
-  const ext = nombre.split(".").pop()?.toLowerCase();
-  if (ext === "otf") return "opentype";
-  if (ext === "woff2") return "woff2";
-  if (ext === "woff") return "woff";
-  return "truetype";
-}
 
 function Swatch({ color }: { color: string }) {
   const [copiado, setCopiado] = useState(false);
@@ -76,19 +66,23 @@ export function MarcaDetalle({
     tipografiaAssets.findIndex((a) => a.id === marca.tipografiaPrincipalId)
   );
   // Con archivo real: se ve exactamente como es, no una adivinanza de fuente de sistema por nombre.
-  const familiaPrincipal = tipografiaAssets.length > 0 ? familiaDe(indicePrincipal) : marca.tipografia;
+  const fuentesListas = useFuentesMarca(tipografiaAssets.map((a, i) => ({ familia: familiaDe(i), fileId: a.fileId })));
+  // Fuente real cuando ya cargo; mientras, sans-serif (antes caia en serif del sistema).
+  // Peso normal con archivo propio: el archivo YA es el grosor real (ExtraBold/Medium) — con
+  // font-extrabold el navegador le agregaba negrita falsa encima.
+  const estiloFuente = (i: number): CSSProperties =>
+    fuentesListas.has(familiaDe(i))
+      ? { fontFamily: `'${familiaDe(i)}', ui-sans-serif, system-ui, sans-serif`, fontWeight: 400 }
+      : { fontFamily: "ui-sans-serif, system-ui, sans-serif" };
+  const estiloTitulo: CSSProperties | undefined =
+    tipografiaAssets.length > 0
+      ? estiloFuente(indicePrincipal)
+      : marca.tipografia
+      ? { fontFamily: `${marca.tipografia}, ui-sans-serif, system-ui, sans-serif` }
+      : undefined;
 
   return (
     <div>
-      {/* `font-display: optional` — "block" (default) deja el texto INVISIBLE mientras baja el
-          archivo de fuente (hasta ~3s) antes de mostrar algo. "swap" ya mostraba texto de
-          inmediato, pero con una fuente de marca pesada bajando via el proxy de Drive, el swap
-          llegaba tarde y se sentia como un parpadeo/salto de texto al abrir la marca. "optional"
-          muestra la fuente de reemplazo de inmediato y SOLO cambia a la real si ya cargo a
-          tiempo (o ya estaba en cache) — sin swap tardio, sin texto invisible. */}
-      {tipografiaAssets.map((a, i) => (
-        <style key={a.id}>{`@font-face { font-family: '${familiaDe(i)}'; src: url(/api/drive-video?id=${encodeURIComponent(a.fileId ?? "")}) format('${formatoFuente(a.nombre)}'); font-display: optional; }`}</style>
-      ))}
       <div
         className="relative flex h-32 items-end overflow-hidden rounded-t-lg p-4 sm:h-40"
         style={{
@@ -113,7 +107,7 @@ export function MarcaDetalle({
       <div className="space-y-6 border border-t-0 border-border rounded-b-lg p-4 text-sm sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h2 className="truncate text-4xl font-extrabold text-text-primary sm:text-6xl" style={familiaPrincipal ? { fontFamily: familiaPrincipal } : undefined}>
+            <h2 className="truncate text-4xl font-extrabold text-text-primary sm:text-6xl" style={estiloTitulo}>
               {marca.nombre}
             </h2>
             {marca.descripcion && <p className="text-sm text-muted-foreground">{marca.descripcion}</p>}
@@ -148,7 +142,7 @@ export function MarcaDetalle({
                 return (
                   <div key={a.id} className="rounded-md border border-border bg-bg-primary p-3">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-2xl" style={{ fontFamily: familiaDe(i) }}>
+                      <p className="text-2xl" style={estiloFuente(i)}>
                         Aa Bb Cc
                       </p>
                       <Badge
@@ -186,7 +180,7 @@ export function MarcaDetalle({
             </div>
           ) : marca.tipografia ? (
             <div className="rounded-md border border-border bg-bg-primary p-3">
-              <p className="text-2xl" style={{ fontFamily: marca.tipografia }}>
+              <p className="text-2xl" style={{ fontFamily: `${marca.tipografia}, ui-sans-serif, system-ui, sans-serif` }}>
                 Aa Bb Cc
               </p>
               <p className="mt-1 text-xs text-muted-foreground">{marca.tipografia}</p>

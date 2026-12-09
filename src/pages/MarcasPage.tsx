@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { precargarFuentesMarca } from "@/lib/fuentesMarca";
 import { ArrowLeft } from "lucide-react";
 import { useMarcas, useEliminarMarca } from "@/hooks/useMarcas";
 import { useProyectos } from "@/hooks/useProyectos";
@@ -24,6 +25,15 @@ export function MarcasPage() {
   const [aEliminar, setAEliminar] = useState<Marca | null>(null);
   const eliminar = useEliminarMarca();
   const puedeGestionar = puedeGestionarMarcas(usuario);
+
+  // Bajar las tipografias de todas las marcas desde que se abre la pagina: al elegir una, ya estan.
+  useEffect(() => {
+    marcas.forEach((m) =>
+      precargarFuentesMarca(
+        m.assets.filter((a) => a.tipo === "tipografia").map((a, i) => ({ familia: `marca-fuente-${m.id}-${i}`, fileId: a.fileId }))
+      )
+    );
+  }, [marcas]);
 
   const logoDe = (marca: Marca) => marca.assets.find((a) => a.tipo === "logo");
 
