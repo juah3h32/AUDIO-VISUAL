@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
-import { AlarmClock, Eye, EyeOff, Trash2 } from "lucide-react";
+import { AlarmClock, CalendarCheck, Eye, EyeOff, Trash2 } from "lucide-react";
 import { useEliminarEntregable } from "@/hooks/useEntregables";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useEntregables } from "@/hooks/useCatalogos";
@@ -35,6 +35,7 @@ import { RevisarEntregableDialog } from "@/components/entregables/RevisarEntrega
 import { NuevoGuionDialog } from "@/components/guiones/NuevoGuionDialog";
 import { RevisarGuionDialog } from "@/components/guiones/RevisarGuionDialog";
 import { MiniaturaVideo } from "@/components/entregables/MiniaturaVideo";
+import { ResumenSemanal } from "@/components/entregables/ResumenSemanal";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -212,6 +213,8 @@ export function EntregablesPage() {
   const puedeEliminar = usuario?.rol === "superadmin";
   // Ver solo lo retrasado (cualquier mes) — superadmin/lider.
   const [soloRetrasados, setSoloRetrasados] = useState(false);
+  // Resumen semanal (pendientes vs cumplidas) — visible por default para superadmin/lider.
+  const [verSemana, setVerSemana] = useState(true);
   const ahora = new Date();
   const totalRetrasados = entregables.filter((e) => (mostrarDemo || !e.esDemo) && diasRetraso(e, ahora) > 0).length;
   const seleccionado = entregables.find((e) => e.id === seleccionadoId) ?? null;
@@ -471,6 +474,19 @@ export function EntregablesPage() {
               {puedeAsignarEntregables(usuario) && (
                 <button
                   type="button"
+                  onClick={() => setVerSemana((v) => !v)}
+                  title="Pendientes y cumplidas por semana de compromiso"
+                  className={cn(
+                    "flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors",
+                    verSemana ? "border-accent bg-accent/15 text-text-primary" : "border-border text-muted-foreground hover:bg-bg-secondary"
+                  )}
+                >
+                  <CalendarCheck className="h-3.5 w-3.5" /> Por semana
+                </button>
+              )}
+              {puedeAsignarEntregables(usuario) && (
+                <button
+                  type="button"
                   onClick={() => setSoloRetrasados((v) => !v)}
                   title="Compromiso vencido y sin aprobar/entregar (cualquier mes)"
                   className={cn(
@@ -517,6 +533,19 @@ export function EntregablesPage() {
               El mes cuenta el ultimo cambio (subida, correccion o aprobacion). Lo pendiente o en revision siempre sale en el mes actual.
             </p>
           </div>
+          {puedeAsignarEntregables(usuario) && verSemana && !isLoading && (
+            <ResumenSemanal
+              entregables={entregables.filter(
+                (e) =>
+                  (filtroResponsable === "todos" || e.responsableId === filtroResponsable) &&
+                  (filtroProyecto === "todos" ||
+                    (filtroProyecto === SIN_PROYECTO_VALOR ? !e.proyectoId : e.proyectoId === filtroProyecto))
+              )}
+              onAbrir={setSeleccionadoId}
+              nombreDe={nombreDe}
+              proyectoDe={proyectoDe}
+            />
+          )}
           {isLoading ? (
             <LoadingState label="Cargando entregables…" />
           ) : isError ? (
