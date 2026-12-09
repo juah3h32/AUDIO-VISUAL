@@ -189,7 +189,8 @@ CREATE TABLE IF NOT EXISTS entregables (
   checklist TEXT,
   sin_guion INTEGER NOT NULL DEFAULT 0,
   indicaciones TEXT,
-  ultima_actividad TEXT
+  ultima_actividad TEXT,
+  revisores_ids TEXT
 );
 
 CREATE TABLE IF NOT EXISTS entregables_comentarios (

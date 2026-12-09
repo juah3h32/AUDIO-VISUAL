@@ -12,6 +12,7 @@ import {
   agregarVersionAlterna,
   aprobarEntregable,
   asignarProyectoEntregable,
+  actualizarEntregable,
   vincularGuionEntregable,
   cambiarEstadoEntregableDirecto,
   actualizarCarpetaFotos,
@@ -377,5 +378,15 @@ export function useMarcarComentariosCorregidos(entregableId: string) {
   return useMutation({
     mutationFn: (soloSinFoto?: boolean) => marcarComentariosCorregidos(entregableId, soloSinFoto ?? false),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["comentarios", entregableId] }),
+  });
+}
+
+/** Revisores puestos directo en el entregable (superadmin/lider). */
+export function useAsignarRevisoresEntregable() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, revisoresIds }: { id: string; revisoresIds: string[] }) =>
+      actualizarEntregable(id, { revisoresIds }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["entregables"] }),
   });
 }

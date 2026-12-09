@@ -26,6 +26,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { cn } from "@/lib/utils";
+import { SelectorRevisores } from "@/components/proyectos/SelectorRevisores";
 import type { CategoriaContenido, Prioridad } from "@/types";
 
 /** Sentinel del Select — Radix no acepta value="" en un SelectItem. Se convierte a
@@ -66,6 +67,7 @@ export function NuevoEntregableDialog() {
   const [nombreBase, setNombreBase] = useState("");
   const [cantidadCapsula, setCantidadCapsula] = useState(3);
   const [errorNombre, setErrorNombre] = useState<string | null>(null);
+  const [revisoresIds, setRevisoresIds] = useState<string[]>([]);
   const { data: proyectos = [] } = useProyectos();
   const { data: usuarios = [] } = useUsuarios();
   const crear = useCrearEntregable();
@@ -141,6 +143,7 @@ export function NuevoEntregableDialog() {
       prioridad: values.prioridad,
       ...(values.guionId && values.guionId !== SIN_GUION ? { guionId: values.guionId } : {}),
       ...(values.tipo === "pagina_web" && values.urlPaginaWeb ? { urlPaginaWeb: values.urlPaginaWeb.trim() } : {}),
+      ...(revisoresIds.length > 0 ? { revisoresIds } : {}),
     };
 
     let creados = 0;
@@ -154,6 +157,7 @@ export function NuevoEntregableDialog() {
       }
       reset({ proyectoId: SIN_PROYECTO, guionId: SIN_GUION, prioridad: "media" });
       setNombre("");
+      setRevisoresIds([]);
       setNombreBase("");
       setCantidadCapsula(3);
       setModo("uno");
@@ -284,6 +288,20 @@ export function NuevoEntregableDialog() {
               )}
             />
             {errors.proyectoId && <p className="text-xs text-destructive">{errors.proyectoId.message}</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>Revisores (responsables de correcciones)</Label>
+            <SelectorRevisores value={revisoresIds} onChange={setRevisoresIds} />
+            <p className="text-xs text-muted-foreground">
+              {proyectoId && proyectoId !== SIN_PROYECTO
+                ? `Revisan los del proyecto${(() => {
+                    const ids = proyectos.find((p) => p.id === proyectoId)?.revisoresIds ?? [];
+                    const nombres = ids.map((id) => usuarios.find((u) => u.id === id)?.nombre).filter(Boolean);
+                    return nombres.length ? ` (${nombres.join(", ")})` : " (ninguno)";
+                  })()}. Marca aqui solo si quieres sumar a alguien mas.`
+                : "Sin proyecto: marca quien lo revisa. Sin marcar = ninguna community lo ve."}
+            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

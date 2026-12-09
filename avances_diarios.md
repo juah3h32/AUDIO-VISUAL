@@ -181,8 +181,11 @@ Que hice:
 - UI: selector "Revisores (responsables de correcciones)" en Nuevo proyecto y en detalle de proyecto (`SelectorRevisores.tsx`). Badge "Sin revisor" en tarjeta.
 - Notificaciones de revision solo a revisores asignados del proyecto.
 
-Evidencia: `npm run lint` OK, `lint:api` OK, `vite build` OK. Query json_each probada read-only en Turso. Sin commit, sin migracion, sin deploy.
+Evidencia: commit a215d91 (push vercel-repo). Migracion corrida en Turso prod. Deploy prod READY control-go.vercel.app. Endpoints responden 401 sin sesion (OK). Sin prueba con sesion real.
 
-Pendiente: correr migracion en prod ANTES del deploy (si no, GET proyectos de community truena). Asignar revisores a proyectos existentes tras deploy.
+Pendiente: superadmin asigna revisores a proyectos existentes. Probar con cuenta community.
 
 Semaforo: Verde.
+- Revisores por entregable: columna `entregables.revisores_ids` (migracion corrida en prod). Sirve para entregables sin proyecto o para sumar revisor extra. Se asigna al crear (Nuevo entregable) y en el dialogo del entregable (superadmin/lider). Community ve: revisores del proyecto + del entregable. Community no puede cambiar revisores (403).
+- Badge "Sin revisor" en tarjetas de Entregables (superadmin/lider).
+- Varios revisores por proyecto ya soportado (chips multiples).

@@ -497,6 +497,11 @@ export function EntregablesPage() {
                                 {reciente && (
                                   <Badge className="shrink-0 bg-accent-dato text-[10px] text-white">Nuevo</Badge>
                                 )}
+                                {puedeAsignarEntregables(usuario) &&
+                                  (e.revisoresIds?.length ?? 0) === 0 &&
+                                  (proyectos.find((p) => p.id === e.proyectoId)?.revisoresIds?.length ?? 0) === 0 && (
+                                    <Badge variant="warning" className="shrink-0 text-[10px]">Sin revisor</Badge>
+                                  )}
                                 {estadoActivo === "todos" && (
                                   <Badge variant={ESTADO_ENTREGABLE_BADGE[e.estado]} className="shrink-0 text-[10px]">
                                     {ESTADO_ENTREGABLE_LABELS[e.estado]}

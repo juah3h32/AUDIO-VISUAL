@@ -66,6 +66,7 @@ import {
   useMarcarEntregado,
   useMarcarSinGuion,
   useReasignarResponsableEntregable,
+  useAsignarRevisoresEntregable,
   useRenombrarEntregable,
   useSolicitarCorrecciones,
   useVincularGuionEntregable,
@@ -73,6 +74,7 @@ import {
 import { useGuiones } from "@/hooks/useGuiones";
 import { useMarcas } from "@/hooks/useMarcas";
 import { useProyectos } from "@/hooks/useProyectos";
+import { SelectorRevisores } from "@/components/proyectos/SelectorRevisores";
 import { useUsuarios } from "@/hooks/useCatalogos";
 import { VistaPreviaGuion } from "@/components/guiones/VistaPreviaGuion";
 import { DialogoFormateado } from "@/components/guiones/DialogoFormateado";
@@ -203,6 +205,11 @@ export function RevisarEntregableDialog({
   const { data: marcas = [] } = useMarcas();
   const asignarProyecto = useAsignarProyectoEntregable();
   const reasignarResponsable = useReasignarResponsableEntregable();
+  const asignarRevisores = useAsignarRevisoresEntregable();
+  const [revisoresLocal, setRevisoresLocal] = useState<string[] | null>(null);
+  // Valor optimista hasta que llegue el entregable actualizado del servidor.
+  const revisoresServidor = (entregable?.revisoresIds ?? []).join(",");
+  useEffect(() => setRevisoresLocal(null), [revisoresServidor, entregable?.id]);
   const vincularGuion = useVincularGuionEntregable();
   const [mostrandoGuion, setMostrandoGuion] = useState(false);
   const [guionCopiado, setGuionCopiado] = useState(false);
@@ -553,7 +560,10 @@ export function RevisarEntregableDialog({
    * aprobar (mismo criterio que el boton Aprobar: `esGestorRequisiciones`/superadmin). */
   const notificarRevisores = (texto: string) => {
     // Community/gestor solo si esta asignado como revisor del proyecto (mismo filtro que el servidor).
-    const revisoresProyecto = proyectos.find((p) => p.id === entregable.proyectoId)?.revisoresIds ?? [];
+    const revisoresProyecto = [
+      ...(proyectos.find((p) => p.id === entregable.proyectoId)?.revisoresIds ?? []),
+      ...(entregable.revisoresIds ?? []),
+    ];
     usuarios
       .filter(
         (u) =>
@@ -3210,6 +3220,27 @@ export function RevisarEntregableDialog({
             )}{" "}
             · v{entregable.version}
           </span>
+          {puedeAsignarEntregables(usuario) && (
+            <div className="mt-1.5 flex w-full flex-wrap items-center gap-1.5">
+              <span>Revisores:</span>
+              {(() => {
+                const delProyecto = proyectos.find((p) => p.id === entregable.proyectoId)?.revisoresIds ?? [];
+                const nombres = delProyecto.map((id) => usuarios.find((u) => u.id === id)?.nombre).filter(Boolean);
+                return nombres.length > 0 ? <span className="font-medium text-text-primary">{nombres.join(", ")} (proyecto) +</span> : null;
+              })()}
+              <SelectorRevisores
+                value={revisoresLocal ?? entregable.revisoresIds ?? []}
+                disabled={asignarRevisores.isPending}
+                onChange={(revisoresIds) => {
+                  setRevisoresLocal(revisoresIds);
+                  asignarRevisores.mutate(
+                    { id: entregable.id, revisoresIds },
+                    { onError: () => setRevisoresLocal(null) }
+                  );
+                }}
+              />
+            </div>
+          )}
         </div>
 
         <div

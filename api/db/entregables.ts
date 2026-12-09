@@ -24,6 +24,7 @@ const COLUMNAS_JSON: Record<string, string> = {
   fotosSinFondo: "fotos_sin_fondo",
   guionPdf: "guion_pdf",
   checklist: "checklist",
+  revisoresIds: "revisores_ids",
 };
 
 /** `guion_pdf` guarda UN objeto ({id,nombre,url,fileId}), no un string suelto. */
@@ -141,6 +142,7 @@ function filaAEntregable(f: Record<string, unknown>) {
     fechaAprobado: f.fecha_aprobado ? String(f.fecha_aprobado) : undefined,
     esDemo: parseBool(f.es_demo),
     ultimaActividad: parseUltimaActividad(f.ultima_actividad),
+    revisoresIds: f.revisores_ids ? parseJsonArray(f.revisores_ids) : [],
   };
 }
 
@@ -198,6 +200,8 @@ function puedeActualizar(
   // responsable ni community las tocan.
   if ("sinGuion" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
   if ("indicaciones" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
+  // Quien revisa lo decide superadmin/lider — community no puede agregarse ni quitarse.
+  if ("revisoresIds" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
   // El checklist lo arma quien asigna el trabajo (agregar/redactar/borrar items) — igual que
   // puedeAsignarEntregables. El responsable (o cualquier otro rol de abajo) solo puede marcar/
   // desmarcar `hecho` de items que ya existian, nunca tocar la lista en si.
@@ -212,12 +216,15 @@ function puedeActualizar(
   return esResponsable && rolValido && nuevoEstado !== "aprobado";
 }
 
+/** Condicion SQL (3 args = uid): propio, revisor del proyecto, o revisor puesto en el entregable. */
+const SQL_ENTREGABLE_DEL_REVISOR = `(responsable_id = ? OR proyecto_id IN (${SQL_PROYECTOS_DEL_REVISOR}) OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(revisores_ids) THEN revisores_ids ELSE '[]' END) r WHERE r.value = ?))`;
+
 /** Revisor acotado: solo entregables de proyectos donde esta asignado (o propios). 404 si no
  * existe, 403 si no le toca — aplica a leer, comentar, aprobar y marcar corregido. */
 async function exigirAccesoRevisor(usuario: UsuarioFila, entregableId: string): Promise<void> {
   const r = await db().execute({
-    sql: `SELECT (responsable_id = ? OR proyecto_id IN (${SQL_PROYECTOS_DEL_REVISOR})) AS ok FROM entregables WHERE id = ?`,
-    args: [usuario.id, usuario.id, entregableId],
+    sql: `SELECT (${SQL_ENTREGABLE_DEL_REVISOR}) AS ok FROM entregables WHERE id = ?`,
+    args: [usuario.id, usuario.id, usuario.id, entregableId],
   });
   const fila = r.rows[0];
   if (!fila) throw new ErrorAuth(404, "Entregable no encontrado.");
@@ -367,8 +374,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Community/gestor: solo proyectos donde el superadmin/lider lo asigno como revisor.
       const filas = esRevisorAcotado(usuario)
         ? await db().execute({
-            sql: `SELECT * FROM entregables WHERE responsable_id = ? OR proyecto_id IN (${SQL_PROYECTOS_DEL_REVISOR})`,
-            args: [usuario.id, usuario.id],
+            sql: `SELECT * FROM entregables WHERE ${SQL_ENTREGABLE_DEL_REVISOR}`,
+            args: [usuario.id, usuario.id, usuario.id],
           })
         : veTodo
         ? await db().execute("SELECT * FROM entregables")
@@ -396,8 +403,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await db().execute({
         sql: `INSERT INTO entregables (id, proyecto_id, marca_id, nombre, prioridad, tipo, formato, orientacion_video, resolucion,
                 duracion, responsable_id, fecha_compromiso, version, estado, url_final, guion_id, aprobador_id,
-                creado_en, fecha_aprobado, fecha_entregado, url_pagina_web)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'v1', ?, ?, ?, ?, ?, ?, ?, ?)`,
+                creado_en, fecha_aprobado, fecha_entregado, url_pagina_web, revisores_ids)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'v1', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           nuevoEntregableId, data.proyectoId ?? null, data.marcaId ?? null, data.nombre, data.prioridad ?? "media",
           data.tipo, data.formato ?? null,
@@ -406,6 +413,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           data.guionId ?? null, opciones?.aprobadorId ?? null, ahora,
           opciones ? opciones.fecha : null, opciones?.estadoFinal === "entregado" ? opciones.fecha : null,
           data.urlPaginaWeb ?? null,
+          Array.isArray(data.revisoresIds) && data.revisoresIds.length > 0
+            ? JSON.stringify([...new Set((data.revisoresIds as unknown[]).filter((x): x is string => typeof x === "string"))].slice(0, 20))
+            : null,
         ] as any[],
       });
       const fila = await db().execute({ sql: "SELECT * FROM entregables WHERE id = ?", args: [nuevoEntregableId] });

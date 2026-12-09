@@ -13,13 +13,16 @@ const client = createClient({
 
 // Revisores por proyecto (JSON de uids). La community solo ve entregables/guiones de los
 // proyectos donde esta asignada. ADD COLUMN sin default no toca filas existentes. Idempotente.
-try {
-  await client.execute("ALTER TABLE proyectos ADD COLUMN revisores_ids TEXT;");
-  console.log("OK: columna revisores_ids agregada a proyectos.");
-} catch (err) {
-  if (String(err.message ?? err).includes("duplicate column")) {
-    console.log("OK: columna revisores_ids ya existia, nada que hacer.");
-  } else {
-    throw err;
+// Tambien en entregables: revisores propios para los que no tienen proyecto (o extra).
+for (const tabla of ["proyectos", "entregables"]) {
+  try {
+    await client.execute(`ALTER TABLE ${tabla} ADD COLUMN revisores_ids TEXT;`);
+    console.log(`OK: columna revisores_ids agregada a ${tabla}.`);
+  } catch (err) {
+    if (String(err.message ?? err).includes("duplicate column")) {
+      console.log(`OK: columna revisores_ids ya existia en ${tabla}, nada que hacer.`);
+    } else {
+      throw err;
+    }
   }
 }

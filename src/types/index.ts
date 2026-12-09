@@ -229,6 +229,9 @@ export interface Entregable {
    * superadmin/lider la asignan o la cambian (ver puedeAsignarEntregables). Sin valor = "media"
    * (entregables historicos de antes de este campo). */
   prioridad?: Prioridad;
+  /** Revisores puestos directo en el entregable (sobre todo si no tiene proyecto). Se suman
+   * a los revisores del proyecto. */
+  revisoresIds?: string[];
   tipo: CategoriaContenido;
   formato?: string;
   /** Orientacion del video — se guarda al subirlo para abrir el visor sin parpadeo. */
