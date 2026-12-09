@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
-import { Eye, EyeOff } from "lucide-react";
+import { AlarmClock, Eye, EyeOff, Trash2 } from "lucide-react";
+import { useEliminarEntregable } from "@/hooks/useEntregables";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useEntregables } from "@/hooks/useCatalogos";
 import { useProyectos } from "@/hooks/useProyectos";
 import { useUsuarios } from "@/hooks/useCatalogos";
@@ -49,6 +51,16 @@ function fechaDeOrden(e: Entregable): Date {
     if (!Number.isNaN(c.getTime()) && c.getTime() > 0) return c;
   }
   return fechaActividadEntregable(e);
+}
+
+/** Dias de retraso: compromiso ya paso y no esta aprobado/entregado. 0 = a tiempo / sin fecha. */
+function diasRetraso(e: Entregable, ahora: Date): number {
+  if (!e.fechaCompromiso || e.estado === "aprobado" || e.estado === "entregado") return 0;
+  const compromiso = aFecha(e.fechaCompromiso);
+  if (Number.isNaN(compromiso.getTime()) || compromiso.getFullYear() < 2000) return 0;
+  const hoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+  const c = new Date(compromiso.getFullYear(), compromiso.getMonth(), compromiso.getDate());
+  return Math.max(0, Math.round((hoy.getTime() - c.getTime()) / 86_400_000));
 }
 
 function etiquetaMes(inicio: Date): string {
@@ -194,7 +206,14 @@ export function EntregablesPage() {
   // manda a superadmin/community, pero aun entre esos dos se quedan fuera del Kanban normal a
   // menos que se pida verlas, para no confundirlas con la entrega real.
   const [mostrarDemo, setMostrarDemo] = useState(false);
+  // Solo superadmin borra entregables desde la tarjeta (el servidor tambien lo permite al lider).
+  const eliminarEntregable = useEliminarEntregable();
+  const [aEliminar, setAEliminar] = useState<Entregable | null>(null);
+  const puedeEliminar = usuario?.rol === "superadmin";
+  // Ver solo lo retrasado (cualquier mes) — superadmin/lider.
+  const [soloRetrasados, setSoloRetrasados] = useState(false);
   const ahora = new Date();
+  const totalRetrasados = entregables.filter((e) => (mostrarDemo || !e.esDemo) && diasRetraso(e, ahora) > 0).length;
   const seleccionado = entregables.find((e) => e.id === seleccionadoId) ?? null;
   const guionSeleccionado = guiones.find((g) => g.id === guionSeleccionadoId) ?? null;
 
@@ -224,7 +243,7 @@ export function EntregablesPage() {
         (e) =>
           (estado === "todos" || e.estado === estado) &&
           (mostrarDemo || !e.esDemo) &&
-          coincideFiltroPeriodo(e, filtroPeriodo, ahora) &&
+          (soloRetrasados ? diasRetraso(e, ahora) > 0 : coincideFiltroPeriodo(e, filtroPeriodo, ahora)) &&
           (filtroResponsable === "todos" || e.responsableId === filtroResponsable) &&
           (filtroProyecto === "todos" ||
             (filtroProyecto === SIN_PROYECTO_VALOR ? !e.proyectoId : e.proyectoId === filtroProyecto))
@@ -246,6 +265,11 @@ export function EntregablesPage() {
       return [...grupos.entries()]
         .sort(([a], [b]) => a.localeCompare(b, "es", { numeric: true, sensitivity: "base" }))
         .map(([titulo, its]) => ({ clave: `p:${titulo}`, titulo, items: its }));
+    }
+    if (soloRetrasados) {
+      // Mas atrasado primero.
+      const its = [...items].sort((a, b) => diasRetraso(b, ahora) - diasRetraso(a, ahora));
+      return its.length ? [{ clave: "retrasados", titulo: "Retrasados (compromiso vencido)", items: its }] : [];
     }
     if (orden === "nombre") {
       const titulo = filtroPeriodo.startsWith("m:") ? etiquetaMes(mesDeClave(filtroPeriodo)) : "Por nombre";
@@ -369,7 +393,7 @@ export function EntregablesPage() {
               vea mas chico o desalineado que el resto. */}
           <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2">
-              <Select value={filtroPeriodo} onValueChange={(v) => setFiltroPeriodo(v as FiltroPeriodoEntregables)}>
+              <Select value={filtroPeriodo} onValueChange={(v) => setFiltroPeriodo(v as FiltroPeriodoEntregables)} disabled={soloRetrasados}>
                 <SelectTrigger className="w-full gap-2 sm:w-48" title="Periodo">
                   <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
                     <SelectValue>{etiquetaFiltroPeriodo}</SelectValue>
@@ -444,6 +468,30 @@ export function EntregablesPage() {
               {/* El backend ya solo manda "pruebas de edicion" (esDemo) a superadmin/community —
                   aun asi se quedan ocultas por default en el Kanban normal; este boton las trae
                   de vuelta cuando de verdad se quieren revisar. */}
+              {puedeAsignarEntregables(usuario) && (
+                <button
+                  type="button"
+                  onClick={() => setSoloRetrasados((v) => !v)}
+                  title="Compromiso vencido y sin aprobar/entregar (cualquier mes)"
+                  className={cn(
+                    "flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors",
+                    soloRetrasados
+                      ? "border-red-300 bg-red-100 text-red-800 dark:border-red-400/30 dark:bg-red-400/15 dark:text-red-300"
+                      : "border-border text-muted-foreground hover:bg-bg-secondary"
+                  )}
+                >
+                  <AlarmClock className="h-3.5 w-3.5" />
+                  Retrasados
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 text-[10px] font-semibold",
+                      totalRetrasados > 0 ? "bg-red-600 text-white" : "bg-bg-secondary text-muted-foreground"
+                    )}
+                  >
+                    {totalRetrasados}
+                  </span>
+                </button>
+              )}
               {puedeAprobarEntregables(usuario) && usuario?.rol !== "aprobador_departamental" && (
                 <button
                   type="button"
@@ -501,12 +549,13 @@ export function EntregablesPage() {
                           const dif = ahora.getTime() - fechaAct.getTime();
                           const reciente = dif >= 0 && dif < MS_RECIENTE;
                           return (
+                          <div key={e.id} className="group/card relative">
                           <button
-                            key={e.id}
                             type="button"
                             onClick={() => setSeleccionadoId(e.id)}
                             className={cn(
-                              "flex items-center gap-3 rounded-md border border-border bg-card p-2.5 text-left text-sm transition-colors hover:bg-bg-secondary",
+                              "flex w-full items-center gap-3 rounded-md border border-border bg-card p-2.5 text-left text-sm transition-colors hover:bg-bg-secondary",
+                              puedeEliminar && "pr-9",
                               reciente && "border-accent-dato ring-1 ring-accent-dato/40"
                             )}
                           >
@@ -535,6 +584,11 @@ export function EntregablesPage() {
                                 <Badge variant={PRIORIDAD_BADGE[e.prioridad ?? "media"]} className="shrink-0 text-[10px]">
                                   {PRIORIDAD_LABELS[e.prioridad ?? "media"]}
                                 </Badge>
+                                {diasRetraso(e, ahora) > 0 && (
+                                  <Badge variant="danger" className="shrink-0 text-[10px]" title={`Compromiso: ${formatFecha(e.fechaCompromiso)}`}>
+                                    Retrasado {diasRetraso(e, ahora)} d
+                                  </Badge>
+                                )}
                                 {e.esDemo && (
                                   <Badge className="shrink-0 bg-purple-100 text-[10px] text-purple-800 dark:bg-purple-400/15 dark:text-purple-300">
                                     Demo
@@ -566,6 +620,18 @@ export function EntregablesPage() {
                               </div>
                             </div>
                           </button>
+                          {puedeEliminar && (
+                            <button
+                              type="button"
+                              onClick={() => setAEliminar(e)}
+                              title="Eliminar entregable"
+                              aria-label={`Eliminar ${e.nombre}`}
+                              className="absolute right-1.5 top-1.5 rounded-md p-1.5 text-muted-foreground transition-opacity hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-400/15 dark:hover:text-red-300 sm:opacity-0 sm:group-hover/card:opacity-100 sm:focus-visible:opacity-100"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                          </div>
                           );
                         })}
                       </div>
@@ -622,6 +688,23 @@ export function EntregablesPage() {
         </TabsContent>
       </Tabs>
 
+      <ConfirmDialog
+        open={Boolean(aEliminar)}
+        onOpenChange={(v) => !v && setAEliminar(null)}
+        title={`¿Eliminar el entregable "${aEliminar?.nombre}"?`}
+        description={
+          <>
+            Borra el registro y sus observaciones. El archivo en Google Drive no se borra. No se puede deshacer.
+          </>
+        }
+        confirmLabel="Eliminar"
+        destructive
+        onConfirm={() => {
+          if (aEliminar) eliminarEntregable.mutate(aEliminar.id);
+          if (aEliminar?.id === seleccionadoId) setSeleccionadoId(null);
+          setAEliminar(null);
+        }}
+      />
       <RevisarEntregableDialog
         entregable={seleccionado}
         open={Boolean(seleccionadoId)}
