@@ -11,7 +11,7 @@ import { useUsuarios } from "@/hooks/useCatalogos";
 import { useGuiones } from "@/hooks/useGuiones";
 import { useAuth } from "@/context/AuthContext";
 import { puedeAprobarEntregables, puedeAsignarEntregables } from "@/lib/roles";
-import { aFecha, fechaActividadEntregable, inicioDeSemana } from "@/lib/periodo";
+import { aFecha, fechaActividadEntregable, inicioDeSemana, yaSeEntrego } from "@/lib/periodo";
 import {
   CATEGORIA_CONTENIDO_LABELS,
   ESTADO_ENTREGABLE_BADGE,
@@ -54,9 +54,10 @@ function fechaDeOrden(e: Entregable): Date {
   return fechaActividadEntregable(e);
 }
 
-/** Dias de retraso: compromiso ya paso y no esta aprobado/entregado. 0 = a tiempo / sin fecha. */
+/** Dias de retraso: compromiso ya paso y NUNCA se entrego nada. Si ya se subio/envio una vez
+ * (aunque luego pidan cambios chicos) la tarea se cumplio: no es retraso. 0 = a tiempo / sin fecha. */
 function diasRetraso(e: Entregable, ahora: Date): number {
-  if (!e.fechaCompromiso || e.estado === "aprobado" || e.estado === "entregado") return 0;
+  if (!e.fechaCompromiso || yaSeEntrego(e)) return 0;
   const compromiso = aFecha(e.fechaCompromiso);
   if (Number.isNaN(compromiso.getTime()) || compromiso.getFullYear() < 2000) return 0;
   const hoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
@@ -488,7 +489,7 @@ export function EntregablesPage() {
                 <button
                   type="button"
                   onClick={() => setSoloRetrasados((v) => !v)}
-                  title="Compromiso vencido y sin aprobar/entregar (cualquier mes)"
+                  title="Compromiso vencido y nunca entregado (cualquier mes)"
                   className={cn(
                     "flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors",
                     soloRetrasados

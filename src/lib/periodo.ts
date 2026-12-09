@@ -74,3 +74,16 @@ export function fechaActividadEntregable(
   if (tiempos.length > 0) return new Date(Math.max(...tiempos));
   return aFecha(e.fechaCompromiso || e.creadoEn);
 }
+
+/** Ya se entrego al menos una vez (material subido / enviado a revision). Si despues piden
+ * cambios chicos, la tarea igual se cumplio: NO cuenta como retrasada. */
+export function yaSeEntrego(
+  e: Pick<Entregable, "estado" | "fechaEnviado" | "urlRevision" | "urlFinal" | "fotos" | "archivosDiseno">
+): boolean {
+  return (
+    ["en_revision", "correcciones", "aprobado", "entregado"].includes(e.estado) ||
+    Boolean(e.fechaEnviado || e.urlRevision || e.urlFinal) ||
+    (e.fotos?.length ?? 0) > 0 ||
+    (e.archivosDiseno?.length ?? 0) > 0
+  );
+}

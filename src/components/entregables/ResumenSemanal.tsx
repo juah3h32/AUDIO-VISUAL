@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
 import { CheckCircle2, ChevronLeft, ChevronRight, Clock } from "lucide-react";
-import { aFecha, inicioDeSemana } from "@/lib/periodo";
+import { aFecha, inicioDeSemana, yaSeEntrego } from "@/lib/periodo";
 import { ESTADO_ENTREGABLE_BADGE, ESTADO_ENTREGABLE_LABELS } from "@/lib/labels";
 import { cn, formatFecha } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import type { Entregable } from "@/types";
 
-const CUMPLIDO = new Set(["aprobado", "entregado"]);
 
 function aDia(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -56,8 +55,8 @@ export function ResumenSemanal({
       aFecha(a.fechaCompromiso).getTime() - aFecha(b.fechaCompromiso).getTime();
     return {
       inicio: ini,
-      pendientes: deLaSemana.filter((e) => !CUMPLIDO.has(e.estado)).sort(porFecha),
-      cumplidas: deLaSemana.filter((e) => CUMPLIDO.has(e.estado)).sort(porFecha),
+      pendientes: deLaSemana.filter((e) => !yaSeEntrego(e)).sort(porFecha),
+      cumplidas: deLaSemana.filter((e) => yaSeEntrego(e)).sort(porFecha),
     };
   }, [entregables, offset]);
 
@@ -67,7 +66,8 @@ export function ResumenSemanal({
   const fila = (e: Entregable, cumplida: boolean) => {
     const c = aDia(aFecha(e.fechaCompromiso));
     const retraso = !cumplida ? Math.round((hoy.getTime() - c.getTime()) / 86_400_000) : 0;
-    const fechaHecho = e.fechaEntregado || e.fechaAprobado;
+    // Cumplida desde la PRIMERA entrega (envio a revision); cambios chicos despues no la atrasan.
+    const fechaHecho = e.fechaEnviado || e.fechaAprobado || e.fechaEntregado;
     const tarde = cumplida && fechaHecho ? aDia(aFecha(fechaHecho)) > c : false;
     return (
       <button
@@ -84,9 +84,16 @@ export function ResumenSemanal({
         </div>
         <span className="shrink-0 text-[11px] text-muted-foreground">{formatFecha(e.fechaCompromiso)}</span>
         {cumplida ? (
-          <Badge variant={tarde ? "warning" : "success"} className="shrink-0 text-[10px]">
-            {tarde ? "Tarde" : "A tiempo"}
-          </Badge>
+          <>
+            {(e.estado === "en_revision" || e.estado === "correcciones") && (
+              <Badge variant={ESTADO_ENTREGABLE_BADGE[e.estado]} className="shrink-0 text-[10px]">
+                {ESTADO_ENTREGABLE_LABELS[e.estado]}
+              </Badge>
+            )}
+            <Badge variant={tarde ? "warning" : "success"} className="shrink-0 text-[10px]">
+              {tarde ? "Tarde" : "A tiempo"}
+            </Badge>
+          </>
         ) : retraso > 0 ? (
           <Badge variant="danger" className="shrink-0 text-[10px]">Retrasado {retraso} d</Badge>
         ) : (
@@ -153,7 +160,7 @@ export function ResumenSemanal({
         </div>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Semana por fecha compromiso. Cumplida = aprobada o entregada; "Tarde" si se aprobo despues del compromiso.
+        Semana por fecha compromiso. Cumplida = ya se entrego (subido/enviado), aunque luego pidan cambios. "Tarde" si se entrego despues del compromiso.
       </p>
     </div>
   );
