@@ -116,7 +116,7 @@ export function puedeGestionarMarcas(u: UsuarioFila): boolean {
  * revisa entregables/guiones de proyectos donde el superadmin/lider lo puso en
  * `proyectos.revisores_ids`. Sin asignacion = no ve nada (decision del usuario 2026-12-09). */
 export function esRevisorAcotado(u: UsuarioFila): boolean {
-  return esGestorRequisiciones(u) && !esSuperadmin(u) && !esLiderAudiovisual(u);
+  return esGestorRequisiciones(u) && !esSuperadmin(u) && !esLiderAudiovisual(u) && !esAprobadorDepartamental(u);
 }
 
 /** Subquery SQL: ids de proyectos donde `?` (uid) esta en revisores_ids. */

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { db, parseJsonArray, parseBool } from "../_shared/turso.js";
-import { requerirUsuario, puedeAsignarEntregables, esSuperadmin, esLiderAudiovisual, esGestorRequisiciones, esRevisorAcotado, SQL_PROYECTOS_DEL_REVISOR, type UsuarioFila } from "../_shared/authz.js";
+import { requerirUsuario, puedeAsignarEntregables, esSuperadmin, esLiderAudiovisual, esAprobadorDepartamental, esGestorRequisiciones, esRevisorAcotado, SQL_PROYECTOS_DEL_REVISOR, type UsuarioFila } from "../_shared/authz.js";
 import { manejarApi, cuerpoJson } from "../_shared/http.js";
 import { ErrorAuth } from "../_shared/session.js";
 import { nuevoId } from "../_shared/ids.js";
@@ -351,7 +351,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // esta rama (buscar por id) no comparaba nada — cualquiera con sesion valida podia leer
       // el entregable COMPLETO de otra persona (incluido el fileId de Drive en urlFinal/urlRevision)
       // con solo conocer su id.
-      const veTodo = esSuperadmin(usuario) || esLiderAudiovisual(usuario) || esGestorRequisiciones(usuario);
+      // Aprobador departamental: ve todo lo que se sube (solo lectura; no edita ni aprueba).
+      const veTodo = esSuperadmin(usuario) || esLiderAudiovisual(usuario) || esAprobadorDepartamental(usuario) || esGestorRequisiciones(usuario);
       if (!veTodo && entregable.responsableId !== usuario.id) {
         throw new ErrorAuth(403, "No tienes permiso para ver este entregable.");
       }
@@ -370,7 +371,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // completa (todo el equipo) se mandaba sin filtrar y el Kanban de Entregables mostraba el
       // trabajo de todos. Lider/superadmin/community (gestor de requisiciones) si ven todo: son
       // quienes asignan o aprueban el trabajo de todo el equipo.
-      const veTodo = esSuperadmin(usuario) || esLiderAudiovisual(usuario) || esGestorRequisiciones(usuario);
+      // Aprobador departamental: ve todo lo que se sube (solo lectura; no edita ni aprueba).
+      const veTodo = esSuperadmin(usuario) || esLiderAudiovisual(usuario) || esAprobadorDepartamental(usuario) || esGestorRequisiciones(usuario);
       // Community/gestor: solo proyectos donde el superadmin/lider lo asigno como revisor.
       const filas = esRevisorAcotado(usuario)
         ? await db().execute({

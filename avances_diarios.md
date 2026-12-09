@@ -193,3 +193,4 @@ Semaforo: Verde.
 - Galeria de fotos cortada abajo: tope propio `calc(85dvh-11rem)` y galeria flex-1 min-h-0 (antes 68dvh solo para fotos + encabezado > dialogo). Observaciones mismo tope.
 - Fotos sin vista previa ("Procesando..."): `api/drive-thumbnail.ts` reintenta 403/429/5xx de Drive (limite de tasa con 30+ fotos a la vez); si Drive no genero miniatura y es imagen <=25MB manda el original. Cache del redirect 10 min (link de Drive caduca). Cliente reintenta 6 veces. maxDuration 60s.
 - Toolbar Entregables: boton de mes/proyecto/orden en una linea (sin "(n)" que brincaba), conteo en el menu y = a lo que se ve (antes "(1)" y salian 2). Texto de ayuda corto.
+- Aprobador departamental: ve TODOS los entregables (servidor, antes solo los suyos = ninguno) y paginas Entregables/Proyectos. Solo lectura: no aprueba, no comenta, no edita. No queda acotado por revisores.
