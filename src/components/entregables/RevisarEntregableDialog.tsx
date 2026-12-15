@@ -129,8 +129,24 @@ function iniciales(nombre: string) {
 /** "0:45" o "1:05" -> segundos. `null` si no es un minuto de video reconocible (ej. el "Foto 3"
  * de una galeria de fotos) — para ordenar las observaciones por minuto y poder saltar el video
  * ahi con un clic. */
-/** Observaciones de un clic en video — los cortes son lo que mas se pide. */
-const OBSERVACIONES_RAPIDAS_VIDEO = ["Quitar toma", "Recortar toma", "Cambiar toma", "Corte brusco", "Quitar texto"];
+/** Cuenta de la empresa (correo @grupo-ortiz.com): su avatar es el logo "go" en circulo naranja. */
+function esCorreoGrupoOrtiz(correo?: string): boolean {
+  return Boolean(correo && /@grupo-ortiz\.com$/i.test(correo.trim()));
+}
+
+function LogoGoAvatar({ className, nombre }: { className?: string; nombre: string }) {
+  return (
+    <span
+      className={cn("flex shrink-0 items-center justify-center rounded-full bg-[#F26C0F]", className)}
+      title={`${nombre} · Grupo Ortiz`}
+    >
+      <img src="/logo-go-blanco.png" alt="Grupo Ortiz" className="h-[62%] w-[62%] object-contain" />
+    </span>
+  );
+}
+
+/** Observaciones de un clic en video — los cortes son lo que mas se pide. "Quitar toma" se junto con "Cambiar toma": en la practica las dos piden otra toma. */
+const OBSERVACIONES_RAPIDAS_VIDEO = ["Cambiar toma", "Recortar toma", "Corte brusco", "Quitar texto"];
 
 function parsearMomento(momento: string): number | null {
   const m = momento.match(/^(\d+):(\d{1,2})$/);
@@ -330,6 +346,7 @@ export function RevisarEntregableDialog({
   const eliminarComentario = useEliminarComentario(entregable?.id ?? "");
   /** Quien escribio el comentario (se equivoco) o superadmin pueden borrarlo — el servidor lo
    * vuelve a validar. */
+  const correoDe = (uid: string) => usuarios.find((u) => u.id === uid)?.correo;
   const puedeBorrarComentario = (c: { autorId: string }) =>
     Boolean(usuario) && (c.autorId === usuario!.id || usuario!.rol === "superadmin");
   // Confirmacion en modal centrado (no window.confirm): muestra que comentario se va a borrar.
@@ -1194,6 +1211,8 @@ export function RevisarEntregableDialog({
   // "revisa las observaciones" y no habia ninguna que revisar. Si hay texto sin enviar en el
   // cuadro de comentario, se guarda primero (para no perderlo); el boton en si queda deshabilitado
   // si no hay NADA que explicar (ver el `disabled` en el JSX de abajo).
+  /** Observaciones que siguen sin marcarse como corregidas. */
+  const obsPendientes = comentarios.filter((c) => !c.corregido).length;
   const onSolicitarCorrecciones = async () => {
     // Si ya estaba "en revision", onComentar() de abajo YA manda a correcciones y notifica solo
     // (ver ese comentario) — no repetirlo aqui, o se manda la misma notificacion dos veces.
@@ -1398,7 +1417,8 @@ export function RevisarEntregableDialog({
 
   const onComentar = async (textoRapido?: string) => {
     const texto = (textoRapido ?? comentario).trim();
-    if (!texto) return;
+    // Enter dos veces rapido (o Enter + clic) mandaba la misma observacion duplicada.
+    if (!texto || agregarComentario.isPending) return;
     const fotosRef = esFoto
       ? [...fotosComentando].sort((a, b) => a - b).map((i) => galeriaFotos[i]).filter(Boolean)
       : [];
@@ -1409,8 +1429,12 @@ export function RevisarEntregableDialog({
       ...(momentoAEnviar ? { momento: momentoAEnviar } : {}),
       ...(fotosRef.length > 0 ? { fotosRef } : {}),
     });
-    setComentario("");
-    setMomento("");
+    // Observacion rapida (barra sobre el video): no borra lo que se estaba escribiendo ni el
+    // minuto, para poder marcar varias cosas en el mismo cuadro.
+    if (textoRapido === undefined) {
+      setComentario("");
+      setMomento("");
+    }
     setFotosComentando([]);
 
     // Bug reportado: quien aprueba dejaba la observacion pero el entregable se quedaba "en
@@ -1438,7 +1462,7 @@ export function RevisarEntregableDialog({
    * la foto que se esta viendo ahi, sin depender de la seleccion de `fotosComentando` de la
    * galeria (son dos composers independientes). */
   const onComentarLightbox = async () => {
-    if (!comentarioLightbox.trim() || fotoAmpliadaIndex == null) return;
+    if (!comentarioLightbox.trim() || fotoAmpliadaIndex == null || agregarComentario.isPending) return;
     const momento = `Foto ${fotoAmpliadaIndex + 1}`;
     const urlFoto = galeriaFotos[fotoAmpliadaIndex];
     await agregarComentario.mutateAsync({
@@ -1637,6 +1661,32 @@ export function RevisarEntregableDialog({
         </div>
       ) : (
         <>
+      {modoVisor === "player" && fileIdActual && puedeComentar && !yaResuelto && !esPaginaWeb && (
+        // Barra de cortes ARRIBA del video: marcar mientras se ve, sin bajar al formulario de
+        // observaciones. Usa el minuto que el reproductor va llenando solo (pausa = ese cuadro).
+        <div className="flex flex-wrap items-center gap-1.5 rounded-md bg-black px-2.5 py-1.5 text-white">
+          <span className="mr-1 flex items-center gap-1 text-[11px] text-white/70">
+            <Clock className="h-3.5 w-3.5" />
+            {momento.trim() ? (
+              <>Marcar en <span className="font-semibold text-accent">min {momento.trim()}</span>:</>
+            ) : (
+              "Reproduce o pausa para tomar el minuto:"
+            )}
+          </span>
+          {OBSERVACIONES_RAPIDAS_VIDEO.map((t) => (
+            <button
+              key={t}
+              type="button"
+              disabled={!momento.trim() || agregarComentario.isPending}
+              onClick={() => onComentar(t)}
+              className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white/10"
+              title={momento.trim() ? `Agregar "${t}" en min ${momento.trim()}` : "Primero reproduce o pausa el video"}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
       {modoVisor === "player" && fileIdActual && (
         <DriveVideoPlayer
           ref={videoPlayerRef}
@@ -2782,6 +2832,77 @@ export function RevisarEntregableDialog({
           </div>
         </div>
       )}
+      {/* Aprobar / pedir cambios / marcar entregado ARRIBA de las observaciones: con muchas
+          observaciones quedaban hasta abajo y habia que bajar para encontrarlos. */}
+      {esAprobador && (entregable.estado === "en_revision" || entregable.estado === "correcciones") && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {/* Dejar una observacion en revision YA pide cambios y avisa (ver onComentar), asi que
+              este boton solo sirve para regresar con observaciones que siguen sin corregir (ej.
+              subieron nueva version sin atender todo) sin tener que escribir otra. En
+              "correcciones" no hace nada nuevo: se oculta. */}
+          {entregable.estado === "en_revision" && obsPendientes > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onSolicitarCorrecciones}
+              disabled={solicitarCorrecciones.isPending}
+              title="Regresa el material al responsable con las observaciones que siguen sin corregir"
+            >
+              <RotateCcw className="h-4 w-4" /> Regresar con {obsPendientes} pendiente{obsPendientes === 1 ? "" : "s"}
+            </Button>
+          ) : (
+            <p className="mr-auto self-center text-[11px] text-muted-foreground">
+              {entregable.estado === "correcciones"
+                ? "Ya está en correcciones: cada observación nueva le llega al responsable."
+                : "Agregar una observación pide los cambios automáticamente."}
+            </p>
+          )}
+          <Button
+            type="button"
+            onClick={onAprobar}
+            disabled={aprobar.isPending || disenoIncompleto}
+            title={disenoIncompleto ? "Falta subir el editable y/o el PDF final antes de aprobar." : undefined}
+            className="transition-colors hover:bg-green-600 hover:text-white"
+          >
+            <CheckCircle2 className="h-4 w-4" /> Aprobar
+          </Button>
+        </div>
+      )}
+      {disenoIncompleto && (entregable.estado === "en_revision" || entregable.estado === "correcciones") && (
+        <p className="text-right text-xs text-amber-600 dark:text-amber-400">
+          Falta subir el editable y/o el PDF final (ver abajo) antes de poder aprobar.
+        </p>
+      )}
+
+      {esAprobador && entregable.estado === "aprobado" && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setReabriendo((v) => !v)}>
+              <RotateCcw className="h-4 w-4" /> Reabrir para corregir
+            </Button>
+            <Button type="button" onClick={onMarcarEntregado} disabled={marcarEntregado.isPending}>
+              <CheckCircle2 className="h-4 w-4" />
+              {marcarEntregado.isPending ? "Marcando..." : "Marcar como entregado"}
+            </Button>
+          </div>
+          {reabriendo && (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                value={notaReabrir}
+                onChange={(e) => setNotaReabrir(e.target.value)}
+                placeholder="Que se les paso? (opcional)"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") onReabrir();
+                }}
+              />
+              <Button type="button" onClick={onReabrir} disabled={solicitarCorrecciones.isPending}>
+                Confirmar reapertura
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* El historial de observaciones se muestra SIEMPRE, aprobado/entregado o no — antes
           desaparecia por completo al quedar resuelto (reemplazado por el bloque "Estado" de
           arriba), asi que en un entregable que ya nacio aprobado/entregado (ej. casi toda la
@@ -2806,9 +2927,13 @@ export function RevisarEntregableDialog({
             const fotoBorrada = esFoto && Boolean(c.fotosRef?.length) && indicesFoto.length === 0;
             return (
             <div key={c.id} className="flex items-start gap-2.5">
-              <Avatar className="h-7 w-7 shrink-0">
-                <AvatarFallback className="text-[10px]">{iniciales(c.autorNombre)}</AvatarFallback>
-              </Avatar>
+              {esCorreoGrupoOrtiz(correoDe(c.autorId)) ? (
+                <LogoGoAvatar className="h-7 w-7" nombre={c.autorNombre} />
+              ) : (
+                <Avatar className="h-7 w-7 shrink-0">
+                  <AvatarFallback className="text-[10px]">{iniciales(c.autorNombre)}</AvatarFallback>
+                </Avatar>
+              )}
               {/* Observacion de foto: TODA la burbuja (no solo el chip "Foto N") abre esa foto en
                   grande, con miniatura para reconocerla. Sigue a la foto aunque se haya
                   reemplazado con "Subir correccion" (fotosRef apunta a la nueva). */}
@@ -2944,7 +3069,7 @@ export function RevisarEntregableDialog({
                   value={momento}
                   onChange={(e) => setMomento(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") onComentar();
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) onComentar();
                   }}
                   placeholder="min (ej. 0:45)"
                   className="w-full shrink-0 sm:w-28"
@@ -2953,30 +3078,10 @@ export function RevisarEntregableDialog({
                   value={comentario}
                   onChange={(e) => setComentario(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") onComentar();
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) onComentar();
                   }}
-                  placeholder="Ej. En esta toma, encuadre torcido"
+                  placeholder="Ej. En esta toma, encuadre torcido (Enter para enviar)"
                 />
-              </div>
-            )}
-            {!esFoto && !esPaginaWeb && (
-              // Observaciones que se repiten mucho en video (cortes): un clic y listo, sin
-              // redactar. Con minuto puesto se manda directo; sin minuto se escribe en el campo
-              // para que se agregue el minuto (una "quitar toma" sin minuto no dice cual).
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-muted-foreground">Rápido:</span>
-                {OBSERVACIONES_RAPIDAS_VIDEO.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    disabled={agregarComentario.isPending}
-                    onClick={() => (momento.trim() ? onComentar(t) : setComentario(t))}
-                    className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs font-medium text-text-primary hover:border-destructive hover:bg-red-50 hover:text-destructive disabled:opacity-50 dark:hover:bg-red-400/10"
-                    title={momento.trim() ? `Agregar "${t}" en min ${momento.trim()}` : "Pon el minuto para mandarla de un clic"}
-                  >
-                    {t}
-                  </button>
-                ))}
               </div>
             )}
             {(esFoto || esPaginaWeb) && (
@@ -2984,9 +3089,9 @@ export function RevisarEntregableDialog({
                 value={comentario}
                 onChange={(e) => setComentario(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") onComentar();
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) onComentar();
                 }}
-                placeholder={esPaginaWeb ? "Ej. El banner principal se ve cortado" : "Ej. Esta foto sale movida"}
+                placeholder={esPaginaWeb ? "Ej. El banner principal se ve cortado (Enter para enviar)" : "Ej. Esta foto sale movida (Enter para enviar)"}
               />
             )}
             <Button
@@ -3010,66 +3115,6 @@ export function RevisarEntregableDialog({
           </div>
         )}
       </div>
-
-      {esAprobador && (entregable.estado === "en_revision" || entregable.estado === "correcciones") && (
-        <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onSolicitarCorrecciones}
-            disabled={solicitarCorrecciones.isPending || (comentarios.length === 0 && !comentario.trim())}
-            title={
-              comentarios.length === 0 && !comentario.trim()
-                ? "Escribe primero que hay que corregir"
-                : undefined
-            }
-          >
-            <RotateCcw className="h-4 w-4" /> Solicitar cambios
-          </Button>
-          <Button
-            type="button"
-            onClick={onAprobar}
-            disabled={aprobar.isPending || disenoIncompleto}
-            title={disenoIncompleto ? "Falta subir el editable y/o el PDF final antes de aprobar." : undefined}
-          >
-            <CheckCircle2 className="h-4 w-4" /> Aprobar
-          </Button>
-        </div>
-      )}
-      {disenoIncompleto && (entregable.estado === "en_revision" || entregable.estado === "correcciones") && (
-        <p className="text-right text-xs text-amber-600 dark:text-amber-400">
-          Falta subir el editable y/o el PDF final (ver abajo) antes de poder aprobar.
-        </p>
-      )}
-
-      {esAprobador && entregable.estado === "aprobado" && (
-        <div className="flex flex-col gap-2 border-t border-border pt-4">
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setReabriendo((v) => !v)}>
-              <RotateCcw className="h-4 w-4" /> Reabrir para corregir
-            </Button>
-            <Button type="button" onClick={onMarcarEntregado} disabled={marcarEntregado.isPending}>
-              <CheckCircle2 className="h-4 w-4" />
-              {marcarEntregado.isPending ? "Marcando..." : "Marcar como entregado"}
-            </Button>
-          </div>
-          {reabriendo && (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                value={notaReabrir}
-                onChange={(e) => setNotaReabrir(e.target.value)}
-                placeholder="Que se les paso? (opcional)"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") onReabrir();
-                }}
-              />
-              <Button type="button" onClick={onReabrir} disabled={solicitarCorrecciones.isPending}>
-                Confirmar reapertura
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
 
       {bloqueSubirMaterial}
       {bloqueFotosSinFondo}
@@ -3509,11 +3554,15 @@ export function RevisarEntregableDialog({
                 <div className="max-h-48 space-y-2.5 overflow-y-auto pr-1 sin-barra">
                   {comentariosDeFotoAmpliada.map((c) => (
                     <div key={c.id} className="flex items-start gap-2">
-                      <Avatar className="h-6 w-6 shrink-0">
-                        <AvatarFallback className="text-[9px] bg-white/10 text-white/80">
-                          {iniciales(c.autorNombre)}
-                        </AvatarFallback>
-                      </Avatar>
+                      {esCorreoGrupoOrtiz(correoDe(c.autorId)) ? (
+                        <LogoGoAvatar className="h-6 w-6" nombre={c.autorNombre} />
+                      ) : (
+                        <Avatar className="h-6 w-6 shrink-0">
+                          <AvatarFallback className="text-[9px] bg-white/10 text-white/80">
+                            {iniciales(c.autorNombre)}
+                          </AvatarFallback>
+                        </Avatar>
+                      )}
                       <div className="min-w-0 flex-1 rounded-lg rounded-tl-none bg-white/5 px-2.5 py-1.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-[11px] font-semibold text-white">{c.autorNombre}</span>
@@ -3547,7 +3596,7 @@ export function RevisarEntregableDialog({
                     value={comentarioLightbox}
                     onChange={(e) => setComentarioLightbox(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") onComentarLightbox();
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) onComentarLightbox();
                     }}
                     placeholder="Comentar sobre esta foto..."
                     className="h-7 min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-white/40 focus:outline-none"

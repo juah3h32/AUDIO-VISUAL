@@ -261,3 +261,12 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 ### 2026-12-15 — Clic en observacion de video: salta y queda pausado
 - `DriveVideoPlayer.seekTo` ahora pausa y posiciona en el segundo (antes hacia play). Unico uso: chip "min X" de las observaciones en `RevisarEntregableDialog.tsx`.
 - `tsc` OK. No probado en navegador. Sin deploy.
+
+### 2026-12-15 — Barra de cortes sobre el video + avatar logo GO
+- Chips rapidos (Quitar toma, etc.) movidos del formulario a una barra negra ARRIBA del reproductor: muestra "Marcar en min X" y manda de un clic; deshabilitados sin minuto. No borran borrador ni minuto (se pueden marcar varias en el mismo cuadro). Solo reproductor propio, quien puede comentar, no resuelto.
+- Avatar de observaciones (lista y visor de fotos): cuentas @grupo-ortiz.com muestran logo `go` blanco en circulo naranja (#F26C0F, `/logo-go-blanco.png`); otras siguen con iniciales. BD: 5 usuarios grupo-ortiz, 2 otros.
+- `tsc` OK. No probado en navegador. Sin deploy.
+- Botones Aprobar / Solicitar cambios (y Reabrir / Marcar entregado en aprobado) movidos ARRIBA de "Observaciones" en `bloqueObservaciones` (antes al final, tras el formulario). Aviso de diseño incompleto va con ellos. `tsc` OK. Sin deploy.
+- "Solicitar cambios" era redundante: `onComentar` ya pasa en_revision -> correcciones y notifica. Ahora solo sale en en_revision con observaciones sin corregir, como "Regresar con N pendientes". En correcciones se oculta (texto: cada observacion nueva le llega al responsable). Sin observaciones pendientes: texto "Agregar una observacion pide los cambios automaticamente". `tsc` OK. Sin deploy.
+- Aprobar: hover verde (`hover:bg-green-600`). Enter ya enviaba; arreglado: no envia mientras se compone un acento (`isComposing`) ni duplica con Enter doble (guard `isPending` en onComentar y lightbox). Placeholders dicen "(Enter para enviar)". `tsc` OK. Sin deploy.
+- Botones rapidos: "Quitar toma" unido a "Cambiar toma" (las dos piden otra toma). Quedan: Cambiar toma, Recortar toma, Corte brusco, Quitar texto. Sin deploy.
