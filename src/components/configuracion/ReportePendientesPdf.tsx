@@ -20,6 +20,24 @@ import type { Entregable, EstadoEntregable } from "@/types";
 /** Estados que cuentan como "pendiente" (aun no aprobado/entregado). */
 const ESTADOS_PENDIENTES: EstadoEntregable[] = ["pendiente", "en_proceso", "correcciones", "en_revision"];
 
+/** Trabajo del responsable: aun no entrega nada, o le pidieron correcciones. */
+const porHacer = (e: Entregable) => e.estado === "correcciones" || !yaSeEntrego(e);
+
+/** Dia en que se pidieron las correcciones (ultima observacion); null si no aplica o no hay dato. */
+function diaCorreccion(e: Entregable): Date | null {
+  if (e.estado !== "correcciones" || !e.fechaCorrecciones) return null;
+  const f = aFecha(e.fechaCorrecciones);
+  return isNaN(f.getTime()) ? null : aDia(f);
+}
+
+/** Fecha con la que se filtra y ordena: la correccion cuenta en la semana en que se PIDIO;
+ * todo lo demas, en su fecha de entrega. */
+function fechaRef(e: Entregable): Date | null {
+  const corr = diaCorreccion(e);
+  if (corr) return corr;
+  return e.fechaCompromiso ? aDia(aFecha(e.fechaCompromiso)) : null;
+}
+
 type Periodo =
   | "esta_semana"
   | "proxima_semana"
@@ -143,24 +161,28 @@ export function ReportePendientesPdf() {
 
   const pendientes = useMemo(() => {
     return base
-      .filter((e) => incluirEntregados || !yaSeEntrego(e))
+      // Correcciones siempre salen: es trabajo pendiente del responsable sobre ese entregable.
+      .filter((e) => incluirEntregados || porHacer(e))
       .filter((e) => responsable === "todos" || e.responsableId === responsable)
       .filter((e) => {
         if (!rango) return true;
+        // Correcciones: solo en el periodo en que se pidieron (aunque su entrega fuera antes).
+        const corr = diaCorreccion(e);
+        if (corr) return corr >= rango[0] && corr < rango[1];
         const d = diasRestantes(e, hoy);
         if (d === null) return false; // sin fecha: solo en "Todos"
         const c = aDia(aFecha(e.fechaCompromiso));
         if (c >= rango[0] && c < rango[1]) return true;
-        // atrasado de antes del periodo: solo si de verdad no se ha entregado nada
-        return incluirAtrasados && d < 0 && !yaSeEntrego(e);
+        // de antes del periodo: lo que no se ha entregado, o lo que regreso a correcciones
+        return incluirAtrasados && d < 0 && porHacer(e);
       })
       .sort((a, b) => {
-        // primero lo que falta entregar, al final lo ya entregado (en revision/correcciones)
-        const ea = yaSeEntrego(a) ? 1 : 0;
-        const eb = yaSeEntrego(b) ? 1 : 0;
+        // primero lo que falta hacer (incluye correcciones), al final lo que espera revision
+        const ea = porHacer(a) ? 0 : 1;
+        const eb = porHacer(b) ? 0 : 1;
         if (ea !== eb) return ea - eb;
-        const fa = a.fechaCompromiso ? aFecha(a.fechaCompromiso).getTime() : Infinity;
-        const fb = b.fechaCompromiso ? aFecha(b.fechaCompromiso).getTime() : Infinity;
+        const fa = fechaRef(a)?.getTime() ?? Infinity;
+        const fb = fechaRef(b)?.getTime() ?? Infinity;
         return fa - fb;
       });
   }, [base, responsable, periodo, incluirAtrasados, incluirEntregados, desde, hasta, hoy.getTime()]);
@@ -182,7 +204,8 @@ export function ReportePendientesPdf() {
   }, [salidas, responsable, periodo, desde, hasta, hoy.getTime()]);
 
   const atrasados = pendientes.filter((e) => !yaSeEntrego(e) && (diasRestantes(e, hoy) ?? 0) < 0).length;
-  const entregados = pendientes.filter((e) => yaSeEntrego(e)).length;
+  const entregados = pendientes.filter((e) => !porHacer(e)).length;
+  const correcciones = pendientes.filter((e) => e.estado === "correcciones").length;
 
   // Cualquier cambio de filtro invalida la vista previa
   useEffect(() => setVistaUrl(null), [pendientes, salidasPend, incluirSalidas]);
@@ -204,13 +227,18 @@ export function ReportePendientesPdf() {
         tonoEstado: e.estado as TonoEstado,
         fecha: formatFecha(e.fechaCompromiso),
         d: diasRestantes(e, hoy),
-        entregado: yaSeEntrego(e),
+        entregado: !porHacer(e),
+        correccion: e.estado === "correcciones",
+        fechaCorreccion: (() => {
+          const c = diaCorreccion(e);
+          return c ? c.toLocaleDateString("es-MX", { day: "numeric", month: "short" }).replace(".", "") : undefined;
+        })(),
       };
     });
     const filtroTxt = [
       responsable === "todos" ? "Todo el equipo" : nombreDe(responsable),
       rango && incluirAtrasados ? "incluye atrasados" : null,
-      incluirEntregados ? null : "sin ya entregados",
+      incluirEntregados ? null : "sin en revisión",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -335,7 +363,7 @@ export function ReportePendientesPdf() {
               onChange={(e) => setIncluirEntregados(e.target.checked)}
               className="h-4 w-4 rounded border-border"
             />
-            Incluir ya entregados (en revisión / correcciones)
+            Incluir en revisión (ya subidos, esperan aprobación)
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -353,8 +381,9 @@ export function ReportePendientesPdf() {
             "Cargando entregables..."
           ) : (
             <>
-              <span className="font-medium text-foreground">{textoRango(periodo, rango)}</span> — {pendientes.length - entregados} por entregar
+              <span className="font-medium text-foreground">{textoRango(periodo, rango)}</span> — {pendientes.length - entregados - correcciones} por entregar
               {atrasados > 0 && <span className="text-destructive"> · {atrasados} atrasados</span>}
+              {correcciones > 0 && <span> · {correcciones} en correcciones</span>}
               {entregados > 0 && <span> · {entregados} ya entregados (en revisión)</span>}
               {incluirSalidas && <span> · {salidasPend.length} salidas a grabar</span>}
             </>

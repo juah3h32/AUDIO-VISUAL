@@ -17,6 +17,11 @@ const COLUMNAS: Record<string, string> = {
   sinGuion: "sin_guion", indicaciones: "indicaciones",
   descartadoEn: "descartado_en", motivoDescarte: "motivo_descarte",
 };
+/** Lectura de entregables + `fecha_correcciones`: la observacion mas reciente de quien revisa
+ * (solo superadmin/community/aprobador comentan). Sirve para ubicar una correccion en la semana
+ * en que se PIDIO, no en la de su fecha de entrega original. Usa idx_entregables_comentarios_entregable. */
+const SELECT_ENTREGABLES = `SELECT e.*, (SELECT MAX(c.creado_en) FROM entregables_comentarios c WHERE c.entregable_id = e.id) AS fecha_correcciones FROM entregables e`;
+
 const COLUMNAS_JSON: Record<string, string> = {
   fotos: "fotos",
   fotosParaBorrar: "fotos_para_borrar",
@@ -146,6 +151,8 @@ function filaAEntregable(f: Record<string, unknown>) {
     revisoresIds: f.revisores_ids ? parseJsonArray(f.revisores_ids) : [],
     descartadoEn: f.descartado_en ? String(f.descartado_en) : undefined,
     motivoDescarte: f.motivo_descarte ? String(f.motivo_descarte) : undefined,
+    fechaCorrecciones:
+      String(f.estado) === "correcciones" && f.fecha_correcciones ? String(f.fecha_correcciones) : undefined,
   };
 }
 
@@ -196,6 +203,12 @@ function puedeActualizar(
   // La prioridad (urgencia) la define quien asigna el trabajo — ni el responsable ni community
   // (que solo aprueba) pueden cambiarla, aunque si puedan editar otros campos del mismo PATCH.
   if ("prioridad" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
+  // La fecha de entrega tambien: si algo se atraviesa, quien asigna la recorre (el responsable no
+  // puede moverse su propio plazo). Solo formato YYYY-MM-DD.
+  if ("fechaCompromiso" in cambios) {
+    if (!esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
+    if (typeof cambios.fechaCompromiso !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(cambios.fechaCompromiso)) return false;
+  }
   // Marcar/quitar "prueba de edicion" (esDemo) es solo de superadmin — ni lider ni community
   // (que de otro modo editan todo lo demas via el shortcut de abajo) lo deciden.
   if ("esDemo" in cambios && !esSuperadmin(usuario)) return false;
@@ -274,9 +287,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const fotosRef = limpiarFotosRef(body.fotosRef);
         await db().execute({
           sql: "INSERT INTO entregables_comentarios (id, entregable_id, autor_id, autor_nombre, texto, momento, creado_en, corregido, fotos_ref) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)",
-          args: [nuevoId(), id, body.autorId, body.autorNombre, body.texto, body.momento ?? null, new Date().toISOString(), fotosRef ? JSON.stringify(fotosRef) : null],
+          // autor = quien tiene la sesion (no lo que mande el navegador): de eso depende quien
+          // puede borrar el comentario despues (ver DELETE).
+          args: [nuevoId(), id, usuario.id, body.autorNombre, body.texto, body.momento ?? null, new Date().toISOString(), fotosRef ? JSON.stringify(fotosRef) : null],
         });
         res.status(201).json({ ok: true });
+        return;
+      }
+
+      // Borrar UN comentario: solo quien lo escribio (se equivoco) o superadmin.
+      if (req.method === "DELETE") {
+        const comentarioId = req.query.comentarioId ? String(req.query.comentarioId) : null;
+        if (!comentarioId) throw new ErrorAuth(400, "Falta el id del comentario.");
+        const r = await db().execute({
+          sql: "SELECT autor_id FROM entregables_comentarios WHERE id = ? AND entregable_id = ?",
+          args: [comentarioId, id],
+        });
+        const fila = r.rows[0];
+        if (!fila) throw new ErrorAuth(404, "Comentario no encontrado.");
+        if (!esSuperadmin(usuario) && String(fila.autor_id) !== usuario.id) {
+          throw new ErrorAuth(403, "Solo quien escribio el comentario puede eliminarlo.");
+        }
+        await db().execute({
+          sql: "DELETE FROM entregables_comentarios WHERE id = ? AND entregable_id = ?",
+          args: [comentarioId, id],
+        });
+        res.status(200).json({ ok: true });
         return;
       }
 
@@ -359,7 +395,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // --- Entregables ---
     if (req.method === "GET" && id) {
-      const fila = await db().execute({ sql: "SELECT * FROM entregables WHERE id = ?", args: [id] });
+      const fila = await db().execute({ sql: `${SELECT_ENTREGABLES} WHERE e.id = ?`, args: [id] });
       if (!fila.rows[0]) throw new ErrorAuth(404, "Entregable no encontrado.");
       const entregable = filaAEntregable(fila.rows[0] as Record<string, unknown>);
       // Mismo filtro que la lista de abajo: un colaborador_audiovisual solo ve lo suyo. Antes
@@ -398,12 +434,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const condDescarte = soloDescartados ? "descartado_en IS NOT NULL" : "descartado_en IS NULL";
       const filas = esRevisorAcotado(usuario)
         ? await db().execute({
-            sql: `SELECT * FROM entregables WHERE ${SQL_ENTREGABLE_DEL_REVISOR} AND ${condDescarte}`,
+            sql: `${SELECT_ENTREGABLES} WHERE ${SQL_ENTREGABLE_DEL_REVISOR} AND ${condDescarte}`,
             args: [usuario.id, usuario.id, usuario.id],
           })
         : veTodo
-        ? await db().execute(`SELECT * FROM entregables WHERE ${condDescarte}`)
-        : await db().execute({ sql: `SELECT * FROM entregables WHERE responsable_id = ? AND ${condDescarte}`, args: [usuario.id] });
+        ? await db().execute(`${SELECT_ENTREGABLES} WHERE ${condDescarte}`)
+        : await db().execute({ sql: `${SELECT_ENTREGABLES} WHERE responsable_id = ? AND ${condDescarte}`, args: [usuario.id] });
       // "Prueba de edicion" (esDemo) solo la ven superadmin/community — ni lider (aunque "vea
       // todo") ni el responsable (aunque sea su propio entregable), para no confundirla con la
       // entrega real entre varios intentos parecidos.

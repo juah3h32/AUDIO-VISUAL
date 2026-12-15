@@ -224,3 +224,27 @@ Semaforo: Verde.
 - Fix PDF: lo ya entregado (yaSeEntrego: en revision/correcciones/material subido) ya NO sale como atrasado: pastilla 'Entregado', al final de la lista, KPI aparte 'En revision'. 'Atrasados de antes' solo trae lo no entregado. Toggle 'Incluir ya entregados'.
 - PDF: bloque 'Salidas a grabar' (salidas de hoy en adelante dentro del periodo, sin rechazadas; filtro por responsable = responsable produccion o personal asignado). Alto repartido con la tabla para letra pareja. KPI Salidas. Toggle 'Incluir salidas a grabar'.
 - Reporte PDF: periodos nuevos 'Esta y la proxima' (2 semanas), 'Proximas 3 semanas' y 'Elegir fechas' (desde/hasta con DatePicker, ej. hoy al 1 ene). Texto 'Del 14 dic 2026 al 1 ene 2027'.
+Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY control-go.vercel.app, verificado que sirve la tarjeta nueva. Sin prueba con sesion real en prod.
+
+## 2026-12-14 — Borrar comentarios de entregable
+- Icono basura en cada comentario (lista y visor de foto): solo autor o superadmin. API DELETE ?sub=comentarios&comentarioId= valida autor_id vs sesion (403 si no). POST ahora guarda autor_id = usuario de la sesion (antes confiaba en el body). tsc + lint:api OK. Sin deploy.
+
+### 2026-12-15 — Reporte PDF: correcciones como trabajo pendiente
+- Entregables en estado `correcciones` ahora SIEMPRE salen en el reporte (antes se ocultaban como "ya entregados"): es actividad pendiente del responsable.
+- Situacion nueva "Corrección" (pastilla rosa); no cuenta como atrasado (la entrega original ya se hizo). Se ordenan junto con lo pendiente, no al final.
+- KPI nueva "Correcciones"; "En revisión" cuenta solo lo que espera aprobacion. Checkbox renombrado: "Incluir en revisión (ya subidos, esperan aprobación)".
+- Archivos: `src/lib/pdfPendientes.ts`, `src/components/configuracion/ReportePendientesPdf.tsx`.
+- Evidencia: `tsc --noEmit` OK; PDFs de prueba 0/8/12/60/150 filas en 1 pagina, revisados visualmente. Sin deploy.
+
+### 2026-12-15 — Cambiar fecha de entrega de un entregable
+- En el dialogo del entregable (junto a la prioridad) superadmin/lider ven "Entrega: [fecha]" con calendario para recorrerla; pide confirmacion. Los demas roles solo la ven.
+- API (`puedeActualizar`): `fechaCompromiso` solo superadmin/lider y formato YYYY-MM-DD; antes el responsable podia mandarla en un PATCH.
+- Al cambiarla se invalida `["entregables"]`: calendario, atrasos, resumen semanal y reporte PDF leen ese mismo campo.
+- Archivos: `api/db/entregables.ts`, `src/services/entregablesService.ts`, `src/hooks/useEntregables.ts`, `src/components/entregables/RevisarEntregableDialog.tsx`.
+- Evidencia: `tsc --noEmit` y `lint:api` OK. No probado en navegador con sesion. Sin deploy.
+- Ajuste: `dev:full` ahora usa `npx --yes vercel dev` (terminal sin vercel en PATH fallaba).
+
+### 2026-12-15 — Reporte PDF: correcciones por la semana en que se pidieron
+- API: lecturas de entregables traen `fechaCorrecciones` (MAX(creado_en) de sus comentarios, solo si estado = correcciones). Calculado en el SELECT (`SELECT_ENTREGABLES`), sin migracion ni columna nueva.
+- Reporte: una correccion entra al periodo segun el dia en que se pidio, no su fecha de entrega; las de periodos anteriores no se arrastran con "incluir atrasados". Orden por esa fecha. Pastilla "Corr. 15 dic".
+- Evidencia: `tsc` y `lint:api` OK; SELECT probado solo lectura contra Turso (7 correcciones, entrega nov -> pedidas 23 nov a 15 dic; consulta de revisor acotado OK); PDFs de prueba 1 pagina. Sin deploy.

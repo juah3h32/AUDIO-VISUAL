@@ -322,6 +322,9 @@ export interface Entregable {
    * (que se marca leida y desaparece). Se calcula en RevisarEntregableDialog.tsx comparando
    * contra el estado/fechaEnviado de ANTES del cambio. */
   ultimaActividad?: UltimaActividadEntregable;
+  /** Solo en estado "correcciones": cuando se pidieron (ultima observacion de quien revisa).
+   * Lo calcula el servidor al leer; no se guarda. */
+  fechaCorrecciones?: string;
 }
 
 export type TipoUltimaActividad = "nuevo" | "correccion" | "actualizacion";

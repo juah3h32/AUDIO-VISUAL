@@ -86,6 +86,16 @@ export async function actualizarPrioridad(id: string, prioridad: Prioridad): Pro
   await actualizarEntregable(id, { prioridad });
 }
 
+/** Recorrer la fecha de entrega (YYYY-MM-DD) — solo superadmin/lider (ver puedeActualizar en
+ * api/db/entregables.ts). Todo lo demas (calendario, atrasos, reporte PDF) se calcula de este campo. */
+export async function cambiarFechaCompromiso(id: string, fechaCompromiso: string): Promise<void> {
+  if (esModoDemo) {
+    demoStore = demoStore.map((e) => (e.id === id ? { ...e, fechaCompromiso } : e));
+    return;
+  }
+  await actualizarEntregable(id, { fechaCompromiso });
+}
+
 /** `esDemo` marca la TARJETA como prueba de edicion (no tiene nada que ver con `esModoDemo` de
  * arriba, que es el modo sandbox de toda la app) — solo superadmin la pone (el backend lo vuelve
  * a validar, ver puedeActualizar() en api/db/entregables.ts). */
@@ -361,6 +371,18 @@ export async function agregarComentario(
     method: "POST",
     body: JSON.stringify(data),
   });
+}
+
+/** Solo el autor del comentario o superadmin (lo vuelve a validar el servidor). */
+export async function eliminarComentario(entregableId: string, comentarioId: string): Promise<void> {
+  if (esModoDemo) {
+    demoComentarios[entregableId] = (demoComentarios[entregableId] ?? []).filter((c) => c.id !== comentarioId);
+    return;
+  }
+  await apiFetch(
+    `/api/db/entregables?id=${encodeURIComponent(entregableId)}&sub=comentarios&comentarioId=${encodeURIComponent(comentarioId)}`,
+    { method: "DELETE" }
+  );
 }
 
 export async function marcarComentariosCorregidos(entregableId: string, soloSinFoto = false): Promise<void> {

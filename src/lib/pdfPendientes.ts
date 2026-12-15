@@ -17,8 +17,13 @@ export interface FilaPendiente {
   fecha: string;
   /** Dias que faltan (+) o de retraso (-); null = sin fecha. */
   d: number | null;
-  /** Ya se subio material (en revision/correcciones): NO cuenta como atrasado, es tema de revision. */
+  /** Ya se subio material y espera revision: NO cuenta como atrasado, es tema de revision. */
   entregado: boolean;
+  /** Le pidieron correcciones: vuelve a ser trabajo del responsable, pero no cuenta como atrasado
+   * (la entrega original ya se hizo). */
+  correccion: boolean;
+  /** Dia en que se pidieron las correcciones, ya formateado (ej. "15 dic"). */
+  fechaCorreccion?: string;
 }
 
 /** Salida a grabar/visita programada (pendiente = de hoy en adelante, no rechazada). */
@@ -69,7 +74,8 @@ const PILL_ESTADO: Record<TonoEstado, [RGB, RGB]> = {
   correcciones: [[254, 226, 226], [185, 28, 28]],
 };
 
-function pillSituacion({ d, entregado }: Pick<FilaPendiente, "d" | "entregado">): [RGB, RGB, string] {
+function pillSituacion({ d, entregado, correccion, fechaCorreccion }: Pick<FilaPendiente, "d" | "entregado" | "correccion" | "fechaCorreccion">): [RGB, RGB, string] {
+  if (correccion) return [[252, 231, 243], [190, 24, 93], fechaCorreccion ? `Corr. ${fechaCorreccion}` : "Corrección"];
   if (entregado) return [[224, 231, 255], [55, 48, 163], "Entregado"];
   if (d === null) return [[243, 244, 246], [107, 114, 128], "Sin fecha"];
   if (d < 0) return [[220, 38, 38], [255, 255, 255], `Atrasado ${-d} d`];
@@ -148,12 +154,12 @@ export function armarPdfPendientes({ filas, salidas, periodoTxt, filtroTxt, fech
   const anchoPeriodo = pdf.getTextWidth(periodoTxt);
   pdf.setFontSize(9);
   color(C.gris);
-  // No debe encimarse con las tarjetas KPI (6 tarjetas de 72 + 5 huecos de 8 = 472 pt a la derecha)
-  pdf.text(cortar(`   ·   ${filtroTxt}`, W - M - 480 - (M + anchoPeriodo)), M + anchoPeriodo, M + 52);
+  // No debe encimarse con las tarjetas KPI (hasta 7 tarjetas de 66 + 6 huecos de 8 = 510 pt a la derecha)
+  pdf.text(cortar(`   ·   ${filtroTxt}`, W - M - 520 - (M + anchoPeriodo)), M + anchoPeriodo, M + 52);
 
   // KPIs (tarjetas a la derecha)
-  // Atrasos solo de lo que NO se ha entregado; lo entregado se cuenta aparte (falta revision).
-  const porEntregar = filas.filter((f) => !f.entregado);
+  // Atrasos solo de lo que NO se ha entregado; correcciones y en revision se cuentan aparte.
+  const porEntregar = filas.filter((f) => !f.entregado && !f.correccion);
   const atrasados = porEntregar.filter((f) => f.d !== null && f.d < 0).length;
   const hoy = porEntregar.filter((f) => f.d === 0).length;
   const prox = porEntregar.filter((f) => f.d !== null && f.d > 0 && f.d <= 7).length;
@@ -162,10 +168,11 @@ export function armarPdfPendientes({ filas, salidas, periodoTxt, filtroTxt, fech
     ["Atrasados", atrasados, C.rojo],
     ["Vencen hoy", hoy, [249, 115, 22]],
     ["Próx. 7 días", prox, [59, 130, 246]],
-    ["En revisión", filas.length - porEntregar.length, [99, 102, 241]],
+    ["Correcciones", filas.filter((f) => f.correccion).length, [219, 39, 119]],
+    ["En revisión", filas.filter((f) => f.entregado).length, [99, 102, 241]],
   ];
   if (salidas) kpis.push(["Salidas", salidas.length, [20, 184, 166]]);
-  const kW = salidas ? 72 : 82;
+  const kW = salidas ? 66 : 74;
   const kH = 48;
   const kGap = 8;
   let kx = W - M - kpis.length * kW - (kpis.length - 1) * kGap;
@@ -175,9 +182,9 @@ export function armarPdfPendientes({ filas, salidas, periodoTxt, filtroTxt, fech
     relleno(c);
     pdf.circle(kx + 12, M + 19, 3, "F");
     pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(8);
+    pdf.setFontSize(7.5);
     color(C.gris);
-    pdf.text(t, kx + 20, M + 19, { baseline: "middle" });
+    pdf.text(t, kx + 19, M + 19, { baseline: "middle" });
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(18);
     color(v > 0 && c === C.rojo ? C.rojo : C.texto);
@@ -190,7 +197,7 @@ export function armarPdfPendientes({ filas, salidas, periodoTxt, filtroTxt, fech
   pdf.setFontSize(7.5);
   color(C.grisClaro);
   pdf.text(`Generado el ${fechaGen}`, M, H - 16);
-  pdf.text("Entregado = ya se subió, falta revisión o aprobación · sin descartados ni pruebas de edición", W - M, H - 16, {
+  pdf.text("Entregado = ya se subió, falta revisión · Corr. = cambios pedidos ese día (cuenta en esa semana) · sin descartados ni pruebas", W - M, H - 16, {
     align: "right",
   });
 
@@ -368,7 +375,7 @@ export function armarPdfPendientes({ filas, salidas, periodoTxt, filtroTxt, fech
     pdf.setLineWidth(0.5);
     armadas.forEach(({ f, lineas, alto: a0 }, i) => {
       const alto = a0 + extraPorFila;
-      const atrasado = !f.entregado && f.d !== null && f.d < 0;
+      const atrasado = !f.entregado && !f.correccion && f.d !== null && f.d < 0;
       if (atrasado) {
         relleno(C.rojoFondo);
         pdf.rect(x0, y, ancho, alto, "F");

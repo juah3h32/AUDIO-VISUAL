@@ -47,6 +47,7 @@ import {
   useActualizarIndicaciones,
   useActualizarMaterialesApoyo,
   useActualizarPrioridad,
+  useCambiarFechaCompromiso,
   useAdjuntarMaterialHistorico,
   useAgregarComentario,
   useAgregarVersionAlterna,
@@ -61,6 +62,7 @@ import {
   useGuardarFotos,
   useGuardarFotosSinFondo,
   useMarcarComentariosCorregidos,
+  useEliminarComentario,
   useMarcarDemo,
   useMarcarFotosParaBorrar,
   useMarcarEntregado,
@@ -93,7 +95,8 @@ import {
 } from "@/components/entregables/DriveVideoPlayer";
 import { MiniaturaVideo } from "@/components/entregables/MiniaturaVideo";
 import { mensajeErrorAuth } from "@/lib/authErrors";
-import { cn } from "@/lib/utils";
+import { cn, formatFecha } from "@/lib/utils";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   ESTADO_ENTREGABLE_BADGE,
   esCategoriaFotografia,
@@ -232,6 +235,7 @@ export function RevisarEntregableDialog({
   // para que el responsable lo descargue — NO es el material final del entregable.
   const actualizarMateriales = useActualizarMaterialesApoyo();
   const actualizarPrioridad = useActualizarPrioridad();
+  const cambiarFecha = useCambiarFechaCompromiso();
   const marcarDemo = useMarcarDemo();
   const [subiendoApoyo, setSubiendoApoyo] = useState(false);
   // Con que etiqueta se agrega el PROXIMO material de apoyo (subido, pegado como link, o logo de
@@ -319,6 +323,19 @@ export function RevisarEntregableDialog({
   const { data: comentarios = [] } = useComentarios(entregable?.id ?? "");
   const agregarComentario = useAgregarComentario(entregable?.id ?? "");
   const marcarComentariosCorregidos = useMarcarComentariosCorregidos(entregable?.id ?? "");
+  const eliminarComentario = useEliminarComentario(entregable?.id ?? "");
+  /** Quien escribio el comentario (se equivoco) o superadmin pueden borrarlo — el servidor lo
+   * vuelve a validar. */
+  const puedeBorrarComentario = (c: { autorId: string }) =>
+    Boolean(usuario) && (c.autorId === usuario!.id || usuario!.rol === "superadmin");
+  const onEliminarComentario = async (comentarioId: string) => {
+    if (!window.confirm("¿Eliminar este comentario? No se puede deshacer.")) return;
+    try {
+      await eliminarComentario.mutateAsync(comentarioId);
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "No se pudo eliminar el comentario.");
+    }
+  };
   const anclarFotos = useAnclarFotosComentarios(entregable?.id ?? "");
   // Controles de ordenar/borrar fotos ocultos por defecto — antes cada miniatura cargaba 7
   // botones a la vez y tapaban la foto que se estaba revisando.
@@ -2855,6 +2872,21 @@ export function RevisarEntregableDialog({
                       <CheckCircle2 className="h-3 w-3" /> Corregido
                     </span>
                   )}
+                  {puedeBorrarComentario(c) && (
+                    <button
+                      type="button"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        onEliminarComentario(c.id);
+                      }}
+                      disabled={eliminarComentario.isPending}
+                      className="ml-auto rounded-md p-1 text-muted-foreground hover:bg-red-50 hover:text-destructive disabled:opacity-50 dark:hover:bg-red-400/10"
+                      title="Eliminar comentario"
+                      aria-label="Eliminar comentario"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
                 <p className="mt-0.5 text-sm">{c.texto}</p>
               </div>
@@ -3121,6 +3153,30 @@ export function RevisarEntregableDialog({
               <Badge variant={PRIORIDAD_BADGE[entregable.prioridad ?? "media"]}>
                 {PRIORIDAD_LABELS[entregable.prioridad ?? "media"]}
               </Badge>
+            )}
+            {/* Fecha de entrega: superadmin/lider la recorren si algo se atraviesa; calendario,
+                atrasos y reporte se recalculan solos porque todos leen este mismo campo. */}
+            {puedeAsignarEntregables(usuario) ? (
+              <div className="flex items-center gap-1 text-xs text-muted-foreground" title="Cambiar fecha de entrega">
+                <span>Entrega:</span>
+                <DatePicker
+                  value={entregable.fechaCompromiso}
+                  permitirPasado
+                  className="h-7 w-auto gap-2 px-2 py-0 text-xs"
+                  onChange={(iso) => {
+                    if (!iso || iso === entregable.fechaCompromiso) return;
+                    if (!window.confirm(`¿Cambiar la fecha de entrega de ${formatFecha(entregable.fechaCompromiso)} a ${formatFecha(iso)}?`)) return;
+                    cambiarFecha.mutate(
+                      { id: entregable.id, fechaCompromiso: iso },
+                      { onError: (err) => window.alert(err instanceof Error ? err.message : "No se pudo cambiar la fecha.") }
+                    );
+                  }}
+                />
+              </div>
+            ) : (
+              entregable.fechaCompromiso && (
+                <span className="text-xs text-muted-foreground">Entrega: {formatFecha(entregable.fechaCompromiso)}</span>
+              )
             )}
             {/* "Prueba de edicion" — solo superadmin la pone/quita (el backend lo vuelve a
                 validar). Si se ve este dialogo es porque el backend ya dejo pasar a esta persona
@@ -3432,6 +3488,18 @@ export function RevisarEntregableDialog({
                             <span className="flex items-center gap-1 rounded-full bg-green-500/15 px-1.5 py-0.5 text-[10px] font-medium text-green-400">
                               <CheckCircle2 className="h-2.5 w-2.5" /> Corregido
                             </span>
+                          )}
+                          {puedeBorrarComentario(c) && (
+                            <button
+                              type="button"
+                              onClick={() => onEliminarComentario(c.id)}
+                              disabled={eliminarComentario.isPending}
+                              className="ml-auto rounded p-0.5 text-white/50 hover:bg-white/10 hover:text-red-400 disabled:opacity-50"
+                              title="Eliminar comentario"
+                              aria-label="Eliminar comentario"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
                           )}
                         </div>
                         <p className="text-xs text-white/85">{c.texto}</p>

@@ -13,6 +13,7 @@ import {
   aprobarEntregable,
   asignarProyectoEntregable,
   actualizarEntregable,
+  cambiarFechaCompromiso,
   vincularGuionEntregable,
   cambiarEstadoEntregableDirecto,
   actualizarCarpetaFotos,
@@ -31,6 +32,7 @@ import {
   guardarFotosSinFondo,
   listarComentarios,
   marcarComentariosCorregidos,
+  eliminarComentario,
   anclarFotosComentarios,
   marcarDemo,
   marcarFotosParaBorrar,
@@ -138,6 +140,15 @@ export function useActualizarPrioridad() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, prioridad }: { id: string; prioridad: Prioridad }) => actualizarPrioridad(id, prioridad),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["entregables"] }),
+  });
+}
+
+export function useCambiarFechaCompromiso() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, fechaCompromiso }: { id: string; fechaCompromiso: string }) =>
+      cambiarFechaCompromiso(id, fechaCompromiso),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["entregables"] }),
   });
 }
@@ -378,6 +389,14 @@ export function useAnclarFotosComentarios(entregableId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: Parameters<typeof anclarFotosComentarios>[1]) => anclarFotosComentarios(entregableId, data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["comentarios", entregableId] }),
+  });
+}
+
+export function useEliminarComentario(entregableId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (comentarioId: string) => eliminarComentario(entregableId, comentarioId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["comentarios", entregableId] }),
   });
 }
