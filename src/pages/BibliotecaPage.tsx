@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { BotonDescargar } from "@/components/BotonDescargar";
 import { useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowUpDown,
   ChevronRight,
   ExternalLink,
   FolderTree,
@@ -25,6 +26,7 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SubirMaterialDialog } from "@/components/biblioteca/SubirMaterialDialog";
 import { OrdenarDialog } from "@/components/biblioteca/OrdenarDialog";
 import { formatoFecha, formatoTamano } from "@/components/biblioteca/formato";
@@ -38,6 +40,7 @@ import {
   obtenerInfoBiblioteca,
   type InfoBiblioteca,
   type ItemBiblioteca,
+  type RutaBiblioteca,
 } from "@/services/bibliotecaService";
 
 /**
@@ -53,6 +56,9 @@ export function BibliotecaPage() {
   const [subirAbierto, setSubirAbierto] = useState(false);
   const [confirmarEstructura, setConfirmarEstructura] = useState(false);
   const [estructura, setEstructura] = useState<{ hechas: number; total: number; errores: string[] } | null>(null);
+  /** Ruta de la carpeta abierta (la reporta VistaCarpeta): "Subir material" la usa para no
+   * volver a preguntar division/tipo/estado/tema/mes si ya se esta dentro. */
+  const [rutaActual, setRutaActual] = useState<RutaBiblioteca | null>(null);
   const qc = useQueryClient();
 
   useEffect(() => {
@@ -84,10 +90,9 @@ export function BibliotecaPage() {
     qc.invalidateQueries({ queryKey: ["biblioteca"] });
   };
 
-  const divisionActual = useMemo(() => {
-    if (!info.data || !carpetaId) return undefined;
-    return info.data.divisiones.find((d) => d.carpetaId === carpetaId)?.clave;
-  }, [info.data, carpetaId]);
+  // La ruta reportada puede ser de la carpeta anterior mientras carga la nueva: solo vale si su
+  // ultimo tramo es la carpeta abierta.
+  const rutaVigente = carpetaId && rutaActual?.[rutaActual.length - 1]?.id === carpetaId ? rutaActual : null;
 
   return (
     <div className="space-y-5">
@@ -162,7 +167,7 @@ export function BibliotecaPage() {
       ) : busqueda.length >= 2 ? (
         <Resultados info={info.data} texto={busqueda} onAbrirCarpeta={abrir} />
       ) : carpetaId ? (
-        <VistaCarpeta info={info.data} carpetaId={carpetaId} onAbrirCarpeta={abrir} />
+        <VistaCarpeta info={info.data} carpetaId={carpetaId} onAbrirCarpeta={abrir} onRuta={setRutaActual} />
       ) : (
         <GridDivisiones info={info.data} onAbrir={abrir} />
       )}
@@ -190,7 +195,7 @@ export function BibliotecaPage() {
           info={info.data}
           open={subirAbierto}
           onOpenChange={setSubirAbierto}
-          divisionInicial={divisionActual}
+          rutaActual={rutaVigente}
         />
       )}
     </div>
@@ -240,22 +245,49 @@ function GridDivisiones({ info, onAbrir }: { info: InfoBiblioteca; onAbrir: (id:
 }
 
 
+type OrdenVista = "nombre" | "recientes" | "antiguos" | "tamano";
+
+const ORDEN_VISTA_LABELS: Record<OrdenVista, string> = {
+  nombre: "Nombre (A-Z)",
+  recientes: "Más nuevos primero",
+  antiguos: "Más viejos primero",
+  tamano: "Más pesados primero",
+};
+
+function ordenarArchivos(items: ItemBiblioteca[], orden: OrdenVista): ItemBiblioteca[] {
+  const fecha = (i: ItemBiblioteca) => (i.modificado ? Date.parse(i.modificado) : 0);
+  const copia = [...items];
+  if (orden === "recientes") copia.sort((a, b) => fecha(b) - fecha(a));
+  else if (orden === "antiguos") copia.sort((a, b) => fecha(a) - fecha(b));
+  else if (orden === "tamano") copia.sort((a, b) => (b.tamano ?? 0) - (a.tamano ?? 0));
+  else copia.sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }));
+  return copia;
+}
+
 function VistaCarpeta({
   info,
   carpetaId,
   onAbrirCarpeta,
+  onRuta,
 }: {
   info: InfoBiblioteca;
   carpetaId: string;
   onAbrirCarpeta: (id: string | null) => void;
+  onRuta: (ruta: RutaBiblioteca | null) => void;
 }) {
   const [ordenarAbierto, setOrdenarAbierto] = useState(false);
+  const [ordenVista, setOrdenVista] = useState<OrdenVista>("nombre");
   const consulta = useInfiniteQuery({
     queryKey: ["biblioteca", "carpeta", carpetaId],
     queryFn: ({ pageParam }) => listarCarpeta(carpetaId, pageParam || undefined),
     initialPageParam: "",
     getNextPageParam: (ultima) => ultima.siguientePagina ?? undefined,
   });
+  const rutaCargada = consulta.data?.pages[0]?.ruta ?? null;
+  useEffect(() => {
+    onRuta(rutaCargada);
+  }, [rutaCargada, onRuta]);
+  useEffect(() => () => onRuta(null), [onRuta]);
 
   if (consulta.isLoading) return <LoadingState />;
   if (consulta.isError || !consulta.data) {
@@ -270,27 +302,48 @@ function VistaCarpeta({
   const ruta = consulta.data.pages[0].ruta;
   const items = consulta.data.pages.flatMap((p) => p.items);
   const carpetas = items.filter((i) => i.esCarpeta);
-  const archivos = items.filter((i) => !i.esCarpeta);
-  // Solo en una division (primer nivel) y nunca en "AV Control" (entregables con su propio orden).
-  const esDivision = ruta.length === 2 && info.divisiones.some((d) => d.carpetaId === carpetaId);
+  const archivos = ordenarArchivos(
+    items.filter((i) => !i.esCarpeta),
+    ordenVista
+  );
+  // Ordenar: en la division o en CUALQUIER subcarpeta suya (antes solo en la division). Nunca en
+  // "AV Control" (entregables con su propio orden): no es una division.
+  const division = ruta[1] ? info.divisiones.find((d) => d.carpetaId === ruta[1].id) : undefined;
+  const enSubcarpeta = carpetaId !== division?.carpetaId;
 
   return (
     <div className="space-y-4">
-      {esDivision && info.puedeBorrar && (
-        <>
-          <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {archivos.length > 1 && (
+          <Select value={ordenVista} onValueChange={(v) => setOrdenVista(v as OrdenVista)}>
+            <SelectTrigger className="h-8 w-auto gap-2 text-xs" aria-label="Ordenar archivos por">
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(ORDEN_VISTA_LABELS) as OrdenVista[]).map((o) => (
+                <SelectItem key={o} value={o}>
+                  {ORDEN_VISTA_LABELS[o]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {division && info.puedeBorrar && (
+          <>
             <Button size="sm" variant="outline" onClick={() => setOrdenarAbierto(true)}>
               <Wand2 className="h-3.5 w-3.5" /> Ordenar esta carpeta
             </Button>
-          </div>
-          <OrdenarDialog
-            divisionId={carpetaId}
-            divisionNombre={ruta[1].nombre}
-            open={ordenarAbierto}
-            onOpenChange={setOrdenarAbierto}
-          />
-        </>
-      )}
+            <OrdenarDialog
+              divisionId={division.carpetaId}
+              divisionNombre={ruta[ruta.length - 1].nombre}
+              desdeId={enSubcarpeta ? carpetaId : undefined}
+              open={ordenarAbierto}
+              onOpenChange={setOrdenarAbierto}
+            />
+          </>
+        )}
+      </div>
       <nav className="flex flex-wrap items-center gap-1 text-sm">
         {ruta.map((r, i) => {
           const ultimo = i === ruta.length - 1;
@@ -341,7 +394,7 @@ function VistaCarpeta({
         <GridArchivos info={info} items={archivos} />
       ) : carpetas.length === 0 ? (
         <p className="py-10 text-center text-sm text-muted-foreground">
-          Carpeta vacía.{info.puedeSubir ? " Usa “Subir material” para agregar archivos." : ""}
+          Carpeta vacía.{info.puedeSubir ? " Usa “Subir material”: se sube a esta carpeta." : ""}
         </p>
       ) : null}
 

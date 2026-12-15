@@ -36,14 +36,31 @@ function linksDe(id: string, carpetaId?: string): ArchivoSubido {
 // cualquier tamaño sube igual, solo que en varias llamadas en vez de una.
 const TAMANO_CHUNK = 3 * 1024 * 1024;
 
+/** Error que lanza una subida cancelada por la persona (no es una falla). */
+export function errorCancelada(): Error {
+  const e = new Error("Subida cancelada.");
+  e.name = "AbortError";
+  return e;
+}
+
+export function esCancelada(err: unknown): boolean {
+  return err instanceof Error && err.name === "AbortError";
+}
+
 function subirUnChunk(
   chunk: Blob,
   sessionUrl: string,
   rangoBytes: string,
-  onProgress?: (porcentajeDelChunk: number) => void
+  onProgress?: (porcentajeDelChunk: number) => void,
+  signal?: AbortSignal
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(errorCancelada());
     const xhr = new XMLHttpRequest();
+    const alCancelar = () => xhr.abort();
+    signal?.addEventListener("abort", alCancelar, { once: true });
+    xhr.onloadend = () => signal?.removeEventListener("abort", alCancelar);
+    xhr.onabort = () => reject(errorCancelada());
     xhr.open("PUT", "/api/drive-upload-chunk");
     xhr.withCredentials = true;
     xhr.setRequestHeader("X-Session-Url", sessionUrl);
@@ -61,7 +78,8 @@ function subirUnChunk(
 async function subirBytesPorChunks(
   file: File,
   sessionUrl: string,
-  onProgress?: (porcentaje: number) => void
+  onProgress?: (porcentaje: number) => void,
+  signal?: AbortSignal
 ): Promise<{ id: string }> {
   const total = file.size || 1;
   let subido = 0;
@@ -71,11 +89,18 @@ async function subirBytesPorChunks(
     const chunk = file.slice(inicio, fin);
     const rangoBytes = `bytes ${inicio}-${fin - 1}/${total}`;
 
-    const { status, body } = await subirUnChunk(chunk, sessionUrl, rangoBytes, (pctChunk) => {
-      if (!onProgress) return;
-      const subidoConEste = subido + (pctChunk / 100) * chunk.size;
-      onProgress(Math.round((subidoConEste / total) * 100));
-    });
+    if (signal?.aborted) throw errorCancelada();
+    const { status, body } = await subirUnChunk(
+      chunk,
+      sessionUrl,
+      rangoBytes,
+      (pctChunk) => {
+        if (!onProgress) return;
+        const subidoConEste = subido + (pctChunk / 100) * chunk.size;
+        onProgress(Math.round((subidoConEste / total) * 100));
+      },
+      signal
+    );
     subido = fin;
 
     if (status === 200 || status === 201) {
@@ -93,6 +118,10 @@ async function subirBytesPorChunks(
 
   throw new Error("La subida termino sin que Drive confirmara el archivo.");
 }
+
+/** Carpetas ya compartidas en esta sesion: subir 50 fotos a la misma carpeta la compartia 50
+ * veces (una llamada extra por foto, en serie). Con una basta. */
+const carpetasCompartidas = new Set<string>();
 
 async function compartirEnDriveCentral(id: string): Promise<void> {
   try {
@@ -130,13 +159,18 @@ export async function subirArchivoCentralizado(
     compartir?: boolean;
     /** Fecha real del material (grabacion) — Drive la guarda como modifiedTime. */
     fecha?: Date;
+    /** Para cancelar (ver UploadQueueContext.senalDe). Cancelada = lanza error `esCancelada`. */
+    signal?: AbortSignal;
   }
 ): Promise<ArchivoSubido> {
-  const { nombre, nombreCarpeta, subcarpeta, carpetaIdDestino, fileIdExistente, onProgress, compartir = true, fecha } = opciones;
+  const { nombre, nombreCarpeta, subcarpeta, carpetaIdDestino, fileIdExistente, onProgress, compartir = true, fecha, signal } =
+    opciones;
+  if (signal?.aborted) throw errorCancelada();
 
   async function abrirSesionYSubir(intentarReemplazo: boolean) {
     const sesionRes = await fetch("/api/drive-upload-session", {
       method: "POST",
+      signal,
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -156,7 +190,7 @@ export async function subirArchivoCentralizado(
     if (!sesionRes.ok || !sesionData.sessionUrl) {
       throw new Error(sesionData.error || "No se pudo iniciar la subida a Drive.");
     }
-    const { id } = await subirBytesPorChunks(file, sesionData.sessionUrl, onProgress);
+    const { id } = await subirBytesPorChunks(file, sesionData.sessionUrl, onProgress, signal);
     return { id, carpetaId: sesionData.carpetaId ?? null };
   }
 
@@ -164,6 +198,7 @@ export async function subirArchivoCentralizado(
   try {
     resultado = await abrirSesionYSubir(Boolean(fileIdExistente));
   } catch (err) {
+    if (signal?.aborted || (err instanceof Error && err.name === "AbortError")) throw errorCancelada();
     // Reemplazar en el MISMO archivo puede abrir la sesion bien pero rechazar los bytes ya a
     // medias (403/404) si ese archivo es de antes de centralizar — en ese caso, y SOLO si se
     // habia pedido reemplazo, se reintenta de cero como archivo NUEVO en vez de fallar la subida
@@ -189,8 +224,9 @@ export async function subirArchivoCentralizado(
 
   if (!compartir) return linksDe(resultado.id, resultado.carpetaId ?? undefined);
   await compartirEnDriveCentral(resultado.id);
-  if (resultado.carpetaId) {
+  if (resultado.carpetaId && !carpetasCompartidas.has(resultado.carpetaId)) {
     await compartirEnDriveCentral(resultado.carpetaId);
+    carpetasCompartidas.add(resultado.carpetaId);
   }
   return linksDe(resultado.id, resultado.carpetaId ?? undefined);
 }
@@ -210,4 +246,31 @@ export async function moverABasuraDrive(fileId: string): Promise<void> {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(data.error || "No se pudo borrar el archivo en Drive.");
   }
+}
+
+/**
+ * Corre `fn` sobre cada elemento con a lo mas `limite` a la vez (fotos: varias en paralelo; un
+ * video grande conviene de a uno). Si una falla o se cancela, ya no arranca las que faltan, espera
+ * a las que iban en curso y lanza el primer error. `resultados[i]` queda undefined si no termino.
+ */
+export async function enParalelo<T, R>(
+  items: T[],
+  limite: number,
+  fn: (item: T, i: number) => Promise<R>
+): Promise<{ resultados: (R | undefined)[]; error?: unknown }> {
+  const resultados: (R | undefined)[] = new Array(items.length);
+  let siguiente = 0;
+  let error: unknown;
+  const trabajador = async () => {
+    while (error === undefined && siguiente < items.length) {
+      const i = siguiente++;
+      try {
+        resultados[i] = await fn(items[i], i);
+      } catch (e) {
+        if (error === undefined) error = e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limite, items.length) }, trabajador));
+  return { resultados, error };
 }

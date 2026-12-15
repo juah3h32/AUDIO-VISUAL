@@ -270,3 +270,18 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - "Solicitar cambios" era redundante: `onComentar` ya pasa en_revision -> correcciones y notifica. Ahora solo sale en en_revision con observaciones sin corregir, como "Regresar con N pendientes". En correcciones se oculta (texto: cada observacion nueva le llega al responsable). Sin observaciones pendientes: texto "Agregar una observacion pide los cambios automaticamente". `tsc` OK. Sin deploy.
 - Aprobar: hover verde (`hover:bg-green-600`). Enter ya enviaba; arreglado: no envia mientras se compone un acento (`isComposing`) ni duplica con Enter doble (guard `isPending` en onComentar y lightbox). Placeholders dicen "(Enter para enviar)". `tsc` OK. Sin deploy.
 - Botones rapidos: "Quitar toma" unido a "Cambiar toma" (las dos piden otra toma). Quedan: Cambiar toma, Recortar toma, Corte brusco, Quitar texto. Sin deploy.
+
+### 2026-12-15 — Biblioteca: ordenar en cualquier carpeta + subir detecta carpeta
+- Bug: "Subir material" solo detectaba la division si estabas en su raiz; en subcarpetas pedia todo de nuevo. Ahora `interpretarRuta` llena division/tipo/estado/tema/mes desde la carpeta abierta. Carpeta fuera de la estructura (propia, AV Control): sube directo ahi (accion nueva `carpetaAqui`, valida en servidor que sea carpeta de la Biblioteca).
+- Bug: `planOrden` se saltaba Videos/Fotos/Diseños/Documentos completos: lo suelto adentro nunca se ordenaba. Ahora recorre todo y solo omite archivos ya en su lugar final (`yaEstaEnSuLugar`: Tipo[/Estado[/Tema]]/AAAA/MM MES y tipo correcto).
+- "Ordenar esta carpeta" ahora en cualquier subcarpeta de una division (param `desde`, validado que pertenezca a la division).
+- Vista: selector de orden de archivos (nombre, mas nuevos, mas viejos, mas pesados) — ordena lo ya cargado (con "Cargar mas" pendiente, no todo).
+- Evidencia: `tsc` app + api/biblioteca.ts OK, build OK, prueba unitaria de rutas (7 casos interpretarRuta, 7 casos yaEstaEnSuLugar) OK. No probado contra Drive real ni en navegador. Sin deploy.
+- Pendiente conocido: `drive-upload-session` acepta cualquier `carpetaIdDestino` sin validar que sea de la Biblioteca (previo, no tocado).
+
+### 2026-12-15 — Subida de fotos rapida + cancelar subidas
+- Causa de lentitud: fotos del entregable subian 1 por 1 y cada una volvia a resolver la carpeta en Drive (3 busquedas) y a compartir la carpeta. Ahora: la 1a resuelve carpeta, el resto sube de 6 en 6 (`enParalelo`, `FOTOS_EN_PARALELO`) directo a esa carpeta; carpeta se comparte 1 vez por sesion (`carpetasCompartidas`). Orden de la galeria = orden elegido.
+- Biblioteca: una sola tarjeta por lote (antes 1 por archivo), progreso por bytes; <=50 MB de 6 en 6, mas pesados de 1 en 1.
+- Cancelar: `UploadQueueContext` con AbortController por tarea (`senalDe`, `cancelarTarea`, estado "cancelada"); boton "Cancelar" en la tarjeta flotante; `subirArchivoCentralizado({ signal })` aborta XHR del chunk y fetch de sesion. Conectado en fotos, fotos sin fondo, video, version alterna, diseño, correccion de foto y Biblioteca. "Detener" de fotos tambien corta lo que va a medias. Lo ya subido se queda.
+- Evidencia: `tsc` + build OK; prueba de `enParalelo` (200 items: max 6 concurrentes, orden ok; cancelacion detiene nuevas). No probado subiendo a Drive real. Sin deploy.
+- No cubierto: material de apoyo y guion PDF (1 archivo chico, sin tarjeta en la cola) no se pueden cancelar.

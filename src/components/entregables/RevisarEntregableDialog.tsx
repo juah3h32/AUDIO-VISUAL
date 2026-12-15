@@ -84,6 +84,9 @@ import { crearNotificacion } from "@/services/notificacionesService";
 import { driveUrlAPreview, type ComentarioEntregable } from "@/services/entregablesService";
 import {
   subirArchivoCentralizado,
+  enParalelo,
+  errorCancelada,
+  esCancelada,
   extraerFileIdDrive,
   extraerCarpetaIdDrive,
   moverABasuraDrive,
@@ -144,6 +147,10 @@ function LogoGoAvatar({ className, nombre }: { className?: string; nombre: strin
     </span>
   );
 }
+
+/** Fotos que suben a la vez (como Drive): elegir 200 de un jalon funciona; mandarlas TODAS al
+ * mismo tiempo solo hace que el navegador las forme en fila y se caigan por tiempo. */
+const FOTOS_EN_PARALELO = 6;
 
 /** Observaciones de un clic en video — los cortes son lo que mas se pide. "Quitar toma" se junto con "Cambiar toma": en la practica las dos piden otra toma. */
 const OBSERVACIONES_RAPIDAS_VIDEO = ["Cambiar toma", "Recortar toma", "Corte brusco", "Quitar texto"];
@@ -221,7 +228,9 @@ export function RevisarEntregableDialog({
   nombreAprobador?: string;
 }) {
   const { usuario } = useAuth();
-  const { iniciarTarea, actualizarProgreso, marcarLista, marcarError } = useUploadQueue();
+  const { iniciarTarea, actualizarProgreso, marcarLista, marcarError, senalDe, cancelarTarea } = useUploadQueue();
+  /** Tarea de la subida de fotos en curso: "Detener" tambien corta lo que va a medias. */
+  const tareaFotosRef = useRef<string | null>(null);
   const { data: usuarios = [] } = useUsuarios();
   const { data: proyectos = [] } = useProyectos();
   const { data: guiones = [] } = useGuiones();
@@ -648,6 +657,7 @@ export function RevisarEntregableDialog({
     try {
       const fileIdExistente = linkPrincipal ? extraerFileIdDrive(linkPrincipal) ?? undefined : undefined;
       const subido = await subirArchivoCentralizado(file, {
+        signal: senalDe(tareaId),
         nombre: `${nombreProyecto ?? "Sin proyecto"} - ${entregable.nombre}`,
         nombreCarpeta: nombreProyecto ?? "Sin proyecto",
         subcarpeta: esDiseno ? "Diseños" : esPaginaWeb ? "Capturas de pagina" : "Videos",
@@ -720,6 +730,7 @@ export function RevisarEntregableDialog({
     try {
       const existente = (entregable.archivosDiseno ?? []).find((a) => a.subtipo === subtipo);
       const subido = await subirArchivoCentralizado(file, {
+        signal: senalDe(tareaId),
         nombre: `${nombreProyecto ?? "Sin proyecto"} - ${entregable.nombre} - ${DISENO_SUBTIPO_LABELS[subtipo]}`,
         nombreCarpeta: nombreProyecto ?? "Sin proyecto",
         subcarpeta: "Diseños",
@@ -788,6 +799,7 @@ export function RevisarEntregableDialog({
     try {
       const fileIdExistente = linkAlt ? extraerFileIdDrive(linkAlt) ?? undefined : undefined;
       const subido = await subirArchivoCentralizado(file, {
+        signal: senalDe(tareaId),
         nombre: `${nombreProyecto ?? "Sin proyecto"} - ${entregable.nombre} (${orientacionAltSugerida})`,
         nombreCarpeta: nombreProyecto ?? "Sin proyecto",
         subcarpeta: "Videos",
@@ -843,25 +855,61 @@ export function RevisarEntregableDialog({
     const tareaId = iniciarTarea(
       `${archivos.length > 1 ? `${archivos.length} fotos` : "Foto"}: ${entregable.nombre}`
     );
+    tareaFotosRef.current = tareaId;
+    const senal = senalDe(tareaId);
     try {
-      const nuevas: string[] = [];
       let carpetaUrl: string | undefined;
-      for (let i = 0; i < archivos.length; i++) {
-        if (cancelarFotosRef.current) break;
-        setProgresoFotos({ actual: i + 1, total: archivos.length, pct: 0 });
-        const subida = await subirArchivoCentralizado(archivos[i], {
-          nombre: `${nombreProyecto ?? "Sin proyecto"} - ${entregable.nombre} (foto ${galeriaFotos.length + nuevas.length + 1})`,
+      // Antes: una por una, y cada foto volvia a buscar la carpeta en Drive y a compartirla
+      // (100 fotos = cientos de llamadas en fila). Ahora la primera resuelve la carpeta (si no se
+      // conocia) y las demas suben de FOTOS_EN_PARALELO a la vez directo a esa carpeta.
+      let carpetaId = carpetaIdConocida ?? undefined;
+      const pcts = new Array<number>(archivos.length).fill(0);
+      let terminadas = 0;
+      const reportar = () => {
+        const total = pcts.reduce((a, b) => a + b, 0) / archivos.length;
+        setProgresoFotos({ actual: terminadas, total: archivos.length, pct: Math.round(total) });
+        actualizarProgreso(tareaId, Math.round(total));
+      };
+      const subirUna = async (file: File, i: number) => {
+        if (cancelarFotosRef.current) throw errorCancelada();
+        const subida = await subirArchivoCentralizado(file, {
+          nombre: `${nombreProyecto ?? "Sin proyecto"} - ${entregable.nombre} (foto ${galeriaFotos.length + i + 1})`,
           nombreCarpeta: nombreProyecto ?? "Sin proyecto",
           subcarpeta: "Fotografias",
-          carpetaIdDestino: carpetaIdConocida ?? undefined,
+          carpetaIdDestino: carpetaId,
+          signal: senal,
           onProgress: (pct) => {
-            setProgresoFotos({ actual: i + 1, total: archivos.length, pct });
-            actualizarProgreso(tareaId, Math.round(((i + pct / 100) / archivos.length) * 100));
+            pcts[i] = pct;
+            reportar();
           },
         });
-        nuevas.push(subida.previewUrl);
         carpetaUrl ??= subida.carpetaUrl;
+        carpetaId ??= subida.carpetaId;
+        pcts[i] = 100;
+        terminadas++;
+        reportar();
+        return subida.previewUrl;
+      };
+      const resultados: (string | undefined)[] = new Array(archivos.length);
+      let errorSubida: unknown;
+      let desde = 0;
+      if (!carpetaId) {
+        try {
+          resultados[0] = await subirUna(archivos[0], 0);
+        } catch (e) {
+          errorSubida = e;
+        }
+        desde = 1;
       }
+      if (errorSubida === undefined && desde < archivos.length) {
+        const r = await enParalelo(archivos.slice(desde), FOTOS_EN_PARALELO, (f, j) => subirUna(f, desde + j));
+        r.resultados.forEach((u, j) => (resultados[desde + j] = u));
+        errorSubida = r.error;
+      }
+      // En el orden en que se eligieron (aunque terminen en otro orden).
+      const nuevas = resultados.filter((u): u is string => Boolean(u));
+      const cancelada = cancelarFotosRef.current || esCancelada(errorSubida) || Boolean(senal?.aborted);
+      if (errorSubida !== undefined && !cancelada && nuevas.length === 0) throw errorSubida;
       if (nuevas.length > 0) {
         await guardarFotos.mutateAsync({
           id: entregable.id,
@@ -886,12 +934,16 @@ export function RevisarEntregableDialog({
           );
         }
       }
-      if (cancelarFotosRef.current && nuevas.length < archivos.length) {
-        setErrorFotos(`Detenido: se subieron ${nuevas.length} de ${archivos.length} fotos.`);
-        marcarLista(tareaId);
-      } else {
-        marcarLista(tareaId);
+      if (nuevas.length < archivos.length) {
+        setErrorFotos(
+          cancelada
+            ? `Detenido: se subieron ${nuevas.length} de ${archivos.length} fotos.`
+            : `Se subieron ${nuevas.length} de ${archivos.length} fotos. ${mensajeErrorAuth(errorSubida)}`
+        );
       }
+      if (cancelada) cancelarTarea(tareaId);
+      else if (nuevas.length < archivos.length) marcarError(tareaId, `Faltaron ${archivos.length - nuevas.length} fotos.`);
+      else marcarLista(tareaId);
     } catch (err) {
       const mensaje = mensajeErrorAuth(err);
       setErrorFotos(mensaje);
@@ -904,6 +956,7 @@ export function RevisarEntregableDialog({
 
   const onDetenerSubidaFotos = () => {
     cancelarFotosRef.current = true;
+    if (tareaFotosRef.current) cancelarTarea(tareaFotosRef.current);
   };
 
   // Galeria aparte de versiones SIN FONDO (PNG transparente) — no toca `fotos`/portada/estado,
@@ -923,6 +976,7 @@ export function RevisarEntregableDialog({
       const nuevas: string[] = [];
       for (let i = 0; i < archivos.length; i++) {
         const subida = await subirArchivoCentralizado(archivos[i], {
+          signal: senalDe(tareaId),
           nombre: `${nombreProyecto ?? "Sin proyecto"} - ${entregable.nombre} (sin fondo ${(entregable.fotosSinFondo?.length ?? 0) + nuevas.length + 1})`,
           nombreCarpeta: nombreProyecto ?? "Sin proyecto",
           subcarpeta: "Fotografias sin fondo",
@@ -1111,6 +1165,7 @@ export function RevisarEntregableDialog({
     const tareaId = iniciarTarea(`Correccion foto ${indice + 1}: ${entregable.nombre}`);
     try {
       const subida = await subirArchivoCentralizado(archivo, {
+        signal: senalDe(tareaId),
         nombre: `${nombreProyecto ?? "Sin proyecto"} - ${entregable.nombre} (foto ${indice + 1} correccion)`,
         nombreCarpeta: nombreProyecto ?? "Sin proyecto",
         subcarpeta: "Fotografias",
@@ -2047,7 +2102,7 @@ export function RevisarEntregableDialog({
             disabled={subiendoFotos}
           >
             {subiendoFotos && progresoFotos
-              ? `Subiendo foto ${progresoFotos.actual}/${progresoFotos.total}... ${progresoFotos.pct}%`
+              ? `Subiendo fotos: ${progresoFotos.actual}/${progresoFotos.total} listas · ${progresoFotos.pct}%`
               : galeriaFotos.length > 0
                 ? "Agregar mas fotos"
                 : "Subir fotografias a Drive"}

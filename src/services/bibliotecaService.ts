@@ -43,8 +43,11 @@ export interface ItemBiblioteca {
   division?: string;
 }
 
+/** Ruta desde la raiz: [Biblioteca, division, ...subcarpetas]. */
+export type RutaBiblioteca = { id: string; nombre: string }[];
+
 export interface ListadoCarpeta {
-  ruta: { id: string; nombre: string }[];
+  ruta: RutaBiblioteca;
   items: ItemBiblioteca[];
   siguientePagina: string | null;
 }
@@ -98,8 +101,21 @@ export interface PropuestaOrden extends DestinoOrden {
   hacia: string;
 }
 
-export function planOrden(division: string): Promise<{ items: PropuestaOrden[]; truncado: boolean }> {
-  return apiFetch("/api/biblioteca", { method: "POST", body: JSON.stringify({ accion: "planOrden", division }) });
+/** `desde`: ordenar solo esa subcarpeta de la division (y lo que tenga dentro). */
+export function planOrden(division: string, desde?: string): Promise<{ items: PropuestaOrden[]; truncado: boolean }> {
+  return apiFetch("/api/biblioteca", {
+    method: "POST",
+    body: JSON.stringify({ accion: "planOrden", division, ...(desde ? { desde } : {}) }),
+  });
+}
+
+/** Valida en el servidor que la carpeta abierta es de la Biblioteca y la devuelve como destino. */
+export async function carpetaAqui(id: string): Promise<string> {
+  const r = await apiFetch<{ carpetaId: string }>("/api/biblioteca", {
+    method: "POST",
+    body: JSON.stringify({ accion: "carpetaAqui", id }),
+  });
+  return r.carpetaId;
 }
 
 /** Max 15 por llamada (ver api/biblioteca.ts). */

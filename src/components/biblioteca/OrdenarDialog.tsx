@@ -17,18 +17,22 @@ const LOTE = 15;
 export function OrdenarDialog({
   divisionId,
   divisionNombre,
+  desdeId,
   open,
   onOpenChange,
 }: {
   divisionId: string;
+  /** Nombre a mostrar: la division o la subcarpeta que se ordena. */
   divisionNombre: string;
+  /** Ordenar solo esta subcarpeta de la division (y lo de adentro). Sin esto, toda la division. */
+  desdeId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
   const plan = useQuery({
-    queryKey: ["biblioteca", "plan", divisionId],
-    queryFn: () => planOrden(divisionId),
+    queryKey: ["biblioteca", "plan", divisionId, desdeId ?? ""],
+    queryFn: () => planOrden(divisionId, desdeId),
     enabled: open,
     staleTime: 0,
     gcTime: 0,
@@ -124,7 +128,7 @@ export function OrdenarDialog({
             )}
           </div>
         ) : items.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">Nada suelto: todo ya está en la estructura.</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">Todo ya está en su lugar (tipo / año / mes).</p>
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5 text-xs">

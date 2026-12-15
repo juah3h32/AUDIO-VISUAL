@@ -433,12 +433,37 @@ interface Propuesta extends Destino {
   hacia: string;
 }
 
-/** Recorre la division (BFS) y propone destino para cada archivo que NO este ya dentro de
- * Videos/Fotos/Diseños/Documentos. Esas carpetas estandar ni se recorren. */
-async function planOrden(divisionId: string, token: string): Promise<{ items: Propuesta[]; truncado: boolean }> {
-  const estandar = new Set(TIPOS.map((t) => t.nombre));
-  const rutas = new Map<string, string[]>([[divisionId, []]]);
-  let nivel = [divisionId];
+/** true si la ruta (desde la division) ya es un lugar final de la estructura:
+ * Tipo[/Estado[/Tema]]/AAAA/MM MES, y el tipo coincide con el del archivo. */
+function yaEstaEnSuLugar(ruta: string[], tipoArchivo: string | undefined): boolean {
+  const tipo = TIPOS.find((t) => t.nombre === ruta[0]);
+  if (!tipo || tipo.clave !== tipoArchivo) return false;
+  let i = 1;
+  if (tipo.estados) {
+    if (!tipo.estados.some((e) => e.nombre === ruta[i])) return false;
+    i++;
+    if (TEMAS.some((t) => t.nombre === ruta[i])) i++;
+  }
+  const mes = ruta[i + 1]?.match(/^(\d{2}) (\S+)$/);
+  return (
+    ruta.length === i + 2 &&
+    /^\d{4}$/.test(ruta[i]) &&
+    Boolean(mes) &&
+    MESES[Number(mes![1]) - 1] === mes![2]
+  );
+}
+
+/** Recorre la division (o solo una subcarpeta suya, `desde`) y propone destino para cada archivo
+ * que no este ya en su lugar final (ver yaEstaEnSuLugar) — tambien lo que quedo suelto DENTRO de
+ * Videos/Fotos/Diseños/Documentos (antes esas carpetas ni se recorrian y lo de adentro nunca se
+ * ordenaba). `rutaInicial` = nombres desde la division hasta `desde`. */
+async function planOrden(
+  divisionId: string,
+  token: string,
+  desde: { id: string; rutaInicial: string[] } = { id: divisionId, rutaInicial: [] }
+): Promise<{ items: Propuesta[]; truncado: boolean }> {
+  const rutas = new Map<string, string[]>([[desde.id, desde.rutaInicial]]);
+  let nivel = [desde.id];
   const items: Propuesta[] = [];
   let truncado = false;
   const campos = "nextPageToken,files(id,name,mimeType,parents,createdTime,modifiedTime,imageMediaMetadata(time))";
@@ -472,7 +497,6 @@ async function planOrden(divisionId: string, token: string): Promise<{ items: Pr
         const rutaPadre = rutas.get(padre);
         if (!rutaPadre) continue;
         if (f.mimeType === MIME_CARPETA) {
-          if (padre === divisionId && estandar.has(f.name)) continue;
           rutas.set(f.id, [...rutaPadre, f.name]);
           siguiente.push(f.id);
           continue;
@@ -485,7 +509,9 @@ async function planOrden(divisionId: string, token: string): Promise<{ items: Pr
           truncado = true;
           break;
         }
-        const destino = { ...clasificar(f, rutaPadre), ...fechaDe(f) };
+        const clase = clasificar(f, rutaPadre);
+        if (yaEstaEnSuLugar(rutaPadre, clase.tipo)) continue;
+        const destino = { ...clase, ...fechaDe(f) };
         items.push({
           id: f.id,
           nombre: f.name,
@@ -609,6 +635,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         anio?: number;
         mes?: number;
         id?: string;
+        desde?: string;
         items?: ({ id?: string } & Destino)[];
       }>(req);
 
@@ -628,7 +655,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         cacheRaiz = null;
         const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
         if (!division || division.nombre === CARPETA_PROYECTOS) throw new ErrorAuth(400, "Carpeta no valida.");
-        res.status(200).json(await planOrden(division.id, token));
+        // Ordenar solo una subcarpeta: tiene que vivir dentro de ESTA division.
+        let desde: { id: string; rutaInicial: string[] } | undefined;
+        if (body.desde && body.desde !== division.id) {
+          const ruta = await rutaDentroDeRaiz(body.desde, token);
+          if (ruta[1]?.id !== division.id) throw new ErrorAuth(400, "Esa carpeta no es de esta division.");
+          desde = { id: body.desde, rutaInicial: ruta.slice(2).map((x) => x.nombre) };
+        }
+        res.status(200).json(await planOrden(division.id, token, desde));
+        return;
+      }
+
+      // Subir directo a la carpeta abierta (fuera de la estructura estandar): se valida que sea
+      // una carpeta de la Biblioteca — el cliente no puede mandar cualquier id de Drive.
+      if (body.accion === "carpetaAqui") {
+        exigirRol(usuario, ROLES_SUBEN, "Tu rol no puede subir material a la Biblioteca.");
+        if (!body.id) throw new ErrorAuth(400, "Falta carpeta.");
+        const meta = await driveGet<{ mimeType: string }>(
+          `files/${encodeURIComponent(body.id)}?fields=mimeType&supportsAllDrives=true`,
+          token
+        ).catch(() => {
+          throw new ErrorAuth(404, "Carpeta no encontrada en Drive.");
+        });
+        if (meta.mimeType !== MIME_CARPETA) throw new ErrorAuth(400, "No es una carpeta.");
+        await rutaDentroDeRaiz(body.id, token);
+        res.status(200).json({ carpetaId: body.id });
         return;
       }
 

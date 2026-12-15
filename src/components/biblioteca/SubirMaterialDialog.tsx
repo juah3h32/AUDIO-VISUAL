@@ -6,10 +6,21 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useUploadQueue } from "@/context/UploadQueueContext";
-import { subirArchivoCentralizado } from "@/services/driveService";
-import { carpetaDestino, tipoSugerido, type InfoBiblioteca } from "@/services/bibliotecaService";
+import { enParalelo, esCancelada, subirArchivoCentralizado } from "@/services/driveService";
+import {
+  carpetaAqui,
+  carpetaDestino,
+  tipoSugerido,
+  type InfoBiblioteca,
+  type RutaBiblioteca,
+} from "@/services/bibliotecaService";
 import { formatoTamano } from "@/components/biblioteca/formato";
 import { Input } from "@/components/ui/input";
+
+/** Hasta este tamaño se suben varios a la vez (fotos); los pesados (videos) de uno en uno para no
+ * saturar la conexion. */
+const LIMITE_PARALELO_BYTES = 50 * 1024 * 1024;
+const EN_PARALELO = 6;
 
 const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
@@ -29,6 +40,62 @@ function mesActual(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+const normal = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase();
+
+/** Lo que se deduce de la carpeta abierta. `fuera`: esta dentro de la Biblioteca pero no en la
+ * estructura estandar (carpeta propia, "AV Control"...) — ahi se sube directo a esa carpeta. */
+interface Ubicacion {
+  division?: string;
+  tipo?: string;
+  estado?: string;
+  tema?: string;
+  /** "YYYY-MM" si la carpeta abierta ya es un mes. */
+  mes?: string;
+  fuera: boolean;
+  /** Nombre legible de la carpeta abierta (para el aviso "se sube a..."). */
+  rutaTexto: string;
+}
+
+/** Division/Tipo[/Estado[/Tema]][/AAAA[/MM MES]] -> campos del formulario ya llenos. */
+function interpretarRuta(ruta: RutaBiblioteca, info: InfoBiblioteca): Ubicacion | null {
+  if (ruta.length < 2) return null;
+  const rutaTexto = ruta.slice(1).map((r) => r.nombre).join(" / ");
+  const division = info.divisiones.find((d) => d.carpetaId === ruta[1].id);
+  if (!division) return { fuera: true, rutaTexto };
+  const u: Ubicacion = { division: division.clave, fuera: false, rutaTexto };
+  const resto = ruta.slice(2).map((r) => r.nombre.trim());
+  const fuera = { ...u, fuera: true };
+  let i = 0;
+  if (i >= resto.length) return u;
+  const tipo = info.tipos.find((t) => normal(t.nombre) === normal(resto[i]));
+  if (!tipo) return fuera;
+  u.tipo = tipo.clave;
+  i++;
+  if (tipo.estados && i < resto.length) {
+    const estado = tipo.estados.find((e) => normal(e.nombre) === normal(resto[i]));
+    if (!estado) return fuera;
+    u.estado = estado.clave;
+    i++;
+    const tema = i < resto.length ? info.temas.find((t) => normal(t.nombre) === normal(resto[i])) : undefined;
+    if (tema) {
+      u.tema = tema.clave;
+      i++;
+    }
+  }
+  if (i < resto.length) {
+    if (!/^\d{4}$/.test(resto[i])) return fuera;
+    const anio = resto[i];
+    i++;
+    if (i < resto.length) {
+      const m = resto[i].match(/^(\d{2})\b/);
+      if (!m || Number(m[1]) < 1 || Number(m[1]) > 12) return fuera;
+      u.mes = `${anio}-${m[1]}`;
+      i++;
+    }
+  }
+  return i < resto.length ? fuera : u;
+}
+
 /**
  * Sube uno o varios archivos a <division>/<tipo> de la Biblioteca. La subida corre en la cola
  * global (`UploadQueueContext`): se puede cerrar el dialogo y seguir navegando.
@@ -37,18 +104,23 @@ export function SubirMaterialDialog({
   info,
   open,
   onOpenChange,
-  divisionInicial,
+  rutaActual,
 }: {
   info: InfoBiblioteca;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  divisionInicial?: string;
+  /** Carpeta abierta en la Biblioteca: de ahi se deduce a donde subir (sin volver a preguntar). */
+  rutaActual?: RutaBiblioteca | null;
 }) {
+  const ubicacion = rutaActual ? interpretarRuta(rutaActual, info) : null;
+  const claveRuta = rutaActual?.map((r) => r.id).join("/") ?? "";
   const qc = useQueryClient();
   const cola = useUploadQueue();
   const inputRef = useRef<HTMLInputElement>(null);
   const [archivos, setArchivos] = useState<File[]>([]);
-  const [division, setDivision] = useState(divisionInicial ?? "");
+  const [division, setDivision] = useState("");
+  /** "aqui" = directo a la carpeta abierta; "estructura" = division/tipo/.../año/mes. */
+  const [destinoModo, setDestinoModo] = useState<"aqui" | "estructura">("estructura");
   const [tipo, setTipo] = useState("");
   const [estado, setEstado] = useState("");
   const [tema, setTema] = useState("ninguno");
@@ -61,15 +133,17 @@ export function SubirMaterialDialog({
   useEffect(() => {
     if (open) {
       setArchivos([]);
-      setDivision(divisionInicial ?? "");
-      setTipo("");
-      setEstado("");
-      setTema("ninguno");
-      setModoFecha("archivo");
-      setMesManual(mesActual());
+      setDestinoModo(ubicacion?.fuera ? "aqui" : "estructura");
+      setDivision(ubicacion?.division ?? "");
+      setTipo(ubicacion?.tipo ?? "");
+      setEstado(ubicacion?.estado ?? "");
+      setTema(ubicacion?.tema ?? "ninguno");
+      setModoFecha(ubicacion?.mes ? "manual" : "archivo");
+      setMesManual(ubicacion?.mes ?? mesActual());
       setError(null);
     }
-  }, [open, divisionInicial]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, claveRuta]);
 
   const elegir = (lista: FileList | null) => {
     if (!lista?.length) return;
@@ -86,12 +160,14 @@ export function SubirMaterialDialog({
   const pideEstado = Boolean(tipoActual?.estados);
   const mesDe = (f: File) => (modoFecha === "manual" ? mesManual : mesDeArchivo(f));
   const mesManualValido = /^\d{4}-\d{2}$/.test(mesManual) && mesManual <= mesActual() && mesManual >= "2000-01";
+  const aqui = destinoModo === "aqui" && Boolean(rutaActual?.length);
   const listo =
     archivos.length > 0 &&
-    Boolean(division) &&
+    (aqui ||
+      (Boolean(division) &&
     Boolean(tipo) &&
     (!pideEstado || Boolean(estado)) &&
-    (modoFecha === "archivo" || mesManualValido);
+    (modoFecha === "archivo" || mesManualValido)));
 
   const subir = async () => {
     if (!listo) return;
@@ -100,8 +176,10 @@ export function SubirMaterialDialog({
     // Una carpeta destino por cada año/mes distinto (en serie: dos llamadas a la vez sobre la
     // misma carpeta padre podrian crear "2026" duplicada).
     const destinos = new Map<string, string>();
+    let carpetaAbierta: string | null = null;
     try {
-      for (const ym of new Set(archivos.map(mesDe))) {
+      if (aqui) carpetaAbierta = await carpetaAqui(rutaActual![rutaActual!.length - 1].id);
+      else for (const ym of new Set(archivos.map(mesDe))) {
         const [anio, mes] = ym.split("-").map(Number);
         destinos.set(
           ym,
@@ -122,26 +200,43 @@ export function SubirMaterialDialog({
     setPreparando(false);
     onOpenChange(false);
 
-    // En serie: varios videos grandes en paralelo saturan la conexion y ninguno avanza.
-    for (const file of archivos) {
-      const tarea = cola.iniciarTarea(file.name);
+    // UNA tarjeta para todo el lote (antes una por archivo: 200 fotos = 200 tarjetas) con su
+    // progreso total y un solo "Cancelar". Chicos (fotos) de EN_PARALELO a la vez; pesados
+    // (videos) de uno en uno: varios videos grandes juntos saturan la conexion.
+    const tarea = cola.iniciarTarea(archivos.length === 1 ? archivos[0].name : `${archivos.length} archivos a la Biblioteca`);
+    const senal = cola.senalDe(tarea);
+    const totalBytes = archivos.reduce((a, f) => a + (f.size || 1), 0);
+    const subidoBytes = new Array<number>(archivos.length).fill(0);
+    const reportar = () =>
+      cola.actualizarProgreso(tarea, Math.round((subidoBytes.reduce((a, b) => a + b, 0) / totalBytes) * 100));
+    const subirUno = async (file: File, i: number) => {
       const ym = mesDe(file);
       const [anio, mes] = ym.split("-").map(Number);
-      try {
-        await subirArchivoCentralizado(file, {
-          nombre: file.name,
-          nombreCarpeta: "Biblioteca",
-          carpetaIdDestino: destinos.get(ym),
-          compartir: false,
-          // Modo archivo: su fecha real. Modo manual: dia 15 del mes elegido (no se sabe el dia).
-          fecha: modoFecha === "archivo" && file.lastModified ? new Date(file.lastModified) : new Date(anio, mes - 1, 15, 12),
-          onProgress: (p) => cola.actualizarProgreso(tarea, p),
-        });
-        cola.marcarLista(tarea);
-      } catch (err) {
-        cola.marcarError(tarea, err instanceof Error ? err.message : "Fallo la subida.");
-      }
+      await subirArchivoCentralizado(file, {
+        nombre: file.name,
+        nombreCarpeta: "Biblioteca",
+        carpetaIdDestino: carpetaAbierta ?? destinos.get(ym),
+        compartir: false,
+        signal: senal,
+        // Modo archivo: su fecha real. Modo manual: dia 15 del mes elegido (no se sabe el dia).
+        fecha: modoFecha === "archivo" && file.lastModified ? new Date(file.lastModified) : new Date(anio, mes - 1, 15, 12),
+        onProgress: (p) => {
+          subidoBytes[i] = ((file.size || 1) * p) / 100;
+          reportar();
+        },
+      });
+    };
+    const indices = archivos.map((_, i) => i);
+    const chicos = indices.filter((i) => archivos[i].size <= LIMITE_PARALELO_BYTES);
+    const pesados = indices.filter((i) => archivos[i].size > LIMITE_PARALELO_BYTES);
+    let fallo: unknown;
+    for (const [grupo, limite] of [[chicos, EN_PARALELO], [pesados, 1]] as const) {
+      if (fallo !== undefined || grupo.length === 0) continue;
+      const r = await enParalelo(grupo, limite, (i) => subirUno(archivos[i], i));
+      fallo = r.error;
     }
+    if (fallo === undefined) cola.marcarLista(tarea);
+    else if (!esCancelada(fallo)) cola.marcarError(tarea, fallo instanceof Error ? fallo.message : "Fallo la subida.");
     qc.invalidateQueries({ queryKey: ["biblioteca"] });
   };
 
@@ -154,6 +249,32 @@ export function SubirMaterialDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          {ubicacion && (
+            <div className="space-y-1.5 rounded-md border border-border bg-bg-secondary/50 px-3 py-2 text-xs">
+              <p>
+                <span className="text-muted-foreground">Estás en: </span>
+                <span className="font-medium text-text-primary">{ubicacion.rutaTexto}</span>
+              </p>
+              {ubicacion.fuera ? (
+                <div className="flex flex-wrap gap-3">
+                  <label className="flex items-center gap-1.5">
+                    <input type="radio" checked={destinoModo === "aqui"} onChange={() => setDestinoModo("aqui")} />
+                    Subir a esta carpeta
+                  </label>
+                  {ubicacion.division && (
+                    <label className="flex items-center gap-1.5">
+                      <input type="radio" checked={destinoModo === "estructura"} onChange={() => setDestinoModo("estructura")} />
+                      Acomodar por tipo y fecha
+                    </label>
+                  )}
+                </div>
+              ) : (
+                <p className="text-muted-foreground">Ya quedó elegido según la carpeta; cámbialo abajo si hace falta.</p>
+              )}
+            </div>
+          )}
+          {!aqui && (
+          <>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label>Carpeta</Label>
@@ -256,6 +377,8 @@ export function SubirMaterialDialog({
               Se guarda en .../año/mes. Si la fecha de un archivo sale mal (ej. se copió de otro lado), usa “Elegir mes”.
             </p>
           </div>
+          </>
+          )}
 
           <input
             ref={inputRef}
@@ -286,7 +409,7 @@ export function SubirMaterialDialog({
               {archivos.map((f, i) => (
                 <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                  <span className="shrink-0 text-muted-foreground">{etiquetaMes(mesDe(f))}</span>
+                  {!aqui && <span className="shrink-0 text-muted-foreground">{etiquetaMes(mesDe(f))}</span>}
                   <span className="shrink-0 text-muted-foreground">{formatoTamano(f.size)}</span>
                   <button
                     type="button"
