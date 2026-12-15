@@ -90,17 +90,17 @@ export const DriveVideoPlayer = forwardRef<
   const [ratio, setRatio] = useState<number | null>(null);
   const [intento, setIntento] = useState(0);
   // El <video> real (vertical u horizontal, solo uno montado a la vez) — expone `seekTo` al
-  // padre para saltar al minuto exacto de una observacion con un clic (ver
+  // padre para saltar (pausado) al minuto exacto de una observacion con un clic (ver
   // RevisarEntregableDialog.tsx).
   const videoRef = useRef<HTMLVideoElement>(null);
   useImperativeHandle(ref, () => ({
     seekTo: (segundos: number) => {
       const v = videoRef.current;
       if (!v) return;
+      // Se queda PAUSADO en ese cuadro (no reproduce): sirve para ver bien la toma que se pide
+      // cambiar; el usuario le da play si quiere.
+      v.pause();
       v.currentTime = segundos;
-      v.play().catch(() => {
-        // autoplay bloqueado o similar — el usuario igual ve el video ya posicionado, le da play el mismo.
-      });
     },
   }));
   // Solo para no llamar a `onMomentoPausa` en cada frame (timeupdate dispara varias veces por

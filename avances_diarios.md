@@ -252,3 +252,12 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 ### 2026-12-15 — Deploy + modal para borrar comentario
 - Deploy commit `1abb702` (borrar comentarios, cambiar fecha de entrega, correcciones en reporte, dev:full): Vercel prod Ready.
 - Borrar comentario ahora abre `ConfirmDialog` centrado (rojo, muestra el texto del comentario, error dentro del modal) en vez de `window.confirm`. Archivo: `RevisarEntregableDialog.tsx`. `tsc` + build OK.
+
+### 2026-12-15 — Observaciones rapidas en video
+- Composer de observaciones de video: chips "Quitar toma", "Recortar toma", "Cambiar toma", "Corte brusco", "Quitar texto". Con minuto puesto (o lleno solo por el reproductor) se manda de un clic; sin minuto se escribe en el campo para agregar el minuto. No aplica a fotos ni pagina web.
+- `onComentar(textoRapido?)` reutiliza el mismo flujo (pasa a correcciones si estaba en revision + notifica).
+- Archivo: `RevisarEntregableDialog.tsx`. `tsc` OK. No probado en navegador. Sin deploy.
+
+### 2026-12-15 — Clic en observacion de video: salta y queda pausado
+- `DriveVideoPlayer.seekTo` ahora pausa y posiciona en el segundo (antes hacia play). Unico uso: chip "min X" de las observaciones en `RevisarEntregableDialog.tsx`.
+- `tsc` OK. No probado en navegador. Sin deploy.

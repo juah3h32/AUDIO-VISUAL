@@ -129,6 +129,9 @@ function iniciales(nombre: string) {
 /** "0:45" o "1:05" -> segundos. `null` si no es un minuto de video reconocible (ej. el "Foto 3"
  * de una galeria de fotos) — para ordenar las observaciones por minuto y poder saltar el video
  * ahi con un clic. */
+/** Observaciones de un clic en video — los cortes son lo que mas se pide. */
+const OBSERVACIONES_RAPIDAS_VIDEO = ["Quitar toma", "Recortar toma", "Cambiar toma", "Corte brusco", "Quitar texto"];
+
 function parsearMomento(momento: string): number | null {
   const m = momento.match(/^(\d+):(\d{1,2})$/);
   if (!m) return null;
@@ -1393,15 +1396,16 @@ export function RevisarEntregableDialog({
       : ""
     : momento.trim();
 
-  const onComentar = async () => {
-    if (!comentario.trim()) return;
+  const onComentar = async (textoRapido?: string) => {
+    const texto = (textoRapido ?? comentario).trim();
+    if (!texto) return;
     const fotosRef = esFoto
       ? [...fotosComentando].sort((a, b) => a - b).map((i) => galeriaFotos[i]).filter(Boolean)
       : [];
     await agregarComentario.mutateAsync({
       autorId: usuario.id,
       autorNombre: usuario.nombre,
-      texto: comentario,
+      texto,
       ...(momentoAEnviar ? { momento: momentoAEnviar } : {}),
       ...(fotosRef.length > 0 ? { fotosRef } : {}),
     });
@@ -2955,6 +2959,26 @@ export function RevisarEntregableDialog({
                 />
               </div>
             )}
+            {!esFoto && !esPaginaWeb && (
+              // Observaciones que se repiten mucho en video (cortes): un clic y listo, sin
+              // redactar. Con minuto puesto se manda directo; sin minuto se escribe en el campo
+              // para que se agregue el minuto (una "quitar toma" sin minuto no dice cual).
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground">Rápido:</span>
+                {OBSERVACIONES_RAPIDAS_VIDEO.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    disabled={agregarComentario.isPending}
+                    onClick={() => (momento.trim() ? onComentar(t) : setComentario(t))}
+                    className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs font-medium text-text-primary hover:border-destructive hover:bg-red-50 hover:text-destructive disabled:opacity-50 dark:hover:bg-red-400/10"
+                    title={momento.trim() ? `Agregar "${t}" en min ${momento.trim()}` : "Pon el minuto para mandarla de un clic"}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
             {(esFoto || esPaginaWeb) && (
               <Input
                 value={comentario}
@@ -2969,7 +2993,7 @@ export function RevisarEntregableDialog({
               type="button"
               variant="outline"
               className="w-full"
-              onClick={onComentar}
+              onClick={() => onComentar()}
               disabled={agregarComentario.isPending}
             >
               Agregar observacion
