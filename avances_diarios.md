@@ -248,3 +248,7 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - API: lecturas de entregables traen `fechaCorrecciones` (MAX(creado_en) de sus comentarios, solo si estado = correcciones). Calculado en el SELECT (`SELECT_ENTREGABLES`), sin migracion ni columna nueva.
 - Reporte: una correccion entra al periodo segun el dia en que se pidio, no su fecha de entrega; las de periodos anteriores no se arrastran con "incluir atrasados". Orden por esa fecha. Pastilla "Corr. 15 dic".
 - Evidencia: `tsc` y `lint:api` OK; SELECT probado solo lectura contra Turso (7 correcciones, entrega nov -> pedidas 23 nov a 15 dic; consulta de revisor acotado OK); PDFs de prueba 1 pagina. Sin deploy.
+
+### 2026-12-15 — Deploy + modal para borrar comentario
+- Deploy commit `1abb702` (borrar comentarios, cambiar fecha de entrega, correcciones en reporte, dev:full): Vercel prod Ready.
+- Borrar comentario ahora abre `ConfirmDialog` centrado (rojo, muestra el texto del comentario, error dentro del modal) en vez de `window.confirm`. Archivo: `RevisarEntregableDialog.tsx`. `tsc` + build OK.

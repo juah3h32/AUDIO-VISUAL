@@ -97,6 +97,7 @@ import { MiniaturaVideo } from "@/components/entregables/MiniaturaVideo";
 import { mensajeErrorAuth } from "@/lib/authErrors";
 import { cn, formatFecha } from "@/lib/utils";
 import { DatePicker } from "@/components/ui/date-picker";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   ESTADO_ENTREGABLE_BADGE,
   esCategoriaFotografia,
@@ -328,12 +329,20 @@ export function RevisarEntregableDialog({
    * vuelve a validar. */
   const puedeBorrarComentario = (c: { autorId: string }) =>
     Boolean(usuario) && (c.autorId === usuario!.id || usuario!.rol === "superadmin");
-  const onEliminarComentario = async (comentarioId: string) => {
-    if (!window.confirm("¿Eliminar este comentario? No se puede deshacer.")) return;
+  // Confirmacion en modal centrado (no window.confirm): muestra que comentario se va a borrar.
+  const [comentarioABorrar, setComentarioABorrar] = useState<{ id: string; texto: string } | null>(null);
+  const [errorBorrarComentario, setErrorBorrarComentario] = useState<string | null>(null);
+  const onEliminarComentario = (c: { id: string; texto: string }) => {
+    setErrorBorrarComentario(null);
+    setComentarioABorrar({ id: c.id, texto: c.texto });
+  };
+  const confirmarEliminarComentario = async () => {
+    if (!comentarioABorrar) return;
     try {
-      await eliminarComentario.mutateAsync(comentarioId);
+      await eliminarComentario.mutateAsync(comentarioABorrar.id);
+      setComentarioABorrar(null);
     } catch (e) {
-      window.alert(e instanceof Error ? e.message : "No se pudo eliminar el comentario.");
+      setErrorBorrarComentario(e instanceof Error ? e.message : "No se pudo eliminar el comentario.");
     }
   };
   const anclarFotos = useAnclarFotosComentarios(entregable?.id ?? "");
@@ -2877,7 +2886,7 @@ export function RevisarEntregableDialog({
                       type="button"
                       onClick={(ev) => {
                         ev.stopPropagation();
-                        onEliminarComentario(c.id);
+                        onEliminarComentario(c);
                       }}
                       disabled={eliminarComentario.isPending}
                       className="ml-auto rounded-md p-1 text-muted-foreground hover:bg-red-50 hover:text-destructive disabled:opacity-50 dark:hover:bg-red-400/10"
@@ -3492,7 +3501,7 @@ export function RevisarEntregableDialog({
                           {puedeBorrarComentario(c) && (
                             <button
                               type="button"
-                              onClick={() => onEliminarComentario(c.id)}
+                              onClick={() => onEliminarComentario(c)}
                               disabled={eliminarComentario.isPending}
                               className="ml-auto rounded p-0.5 text-white/50 hover:bg-white/10 hover:text-red-400 disabled:opacity-50"
                               title="Eliminar comentario"
@@ -3535,6 +3544,27 @@ export function RevisarEntregableDialog({
         )}
       </DialogContent>
     </Dialog>
+    <ConfirmDialog
+      open={comentarioABorrar !== null}
+      onOpenChange={(o) => {
+        if (!o && !eliminarComentario.isPending) setComentarioABorrar(null);
+      }}
+      destructive
+      title="¿Borrar este comentario?"
+      confirmLabel={eliminarComentario.isPending ? "Borrando..." : "Borrar comentario"}
+      onConfirm={confirmarEliminarComentario}
+      description={
+        <div className="space-y-2">
+          <p>Se quita para todos y no se puede deshacer.</p>
+          {comentarioABorrar && (
+            <p className="max-h-32 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-bg-secondary px-3 py-2 text-sm text-text-primary">
+              {comentarioABorrar.texto}
+            </p>
+          )}
+          {errorBorrarComentario && <p className="text-sm text-destructive">{errorBorrarComentario}</p>}
+        </div>
+      }
+    />
     </>
   );
 }
