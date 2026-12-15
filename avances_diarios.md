@@ -214,3 +214,13 @@ Semaforo: Verde.
 - Logos Marcas: PNG con transparencia salia con cuadro negro (miniatura Drive). drive-thumbnail sirve original para PNG/WebP/GIF <=4MB (CSP sandbox), fondo cuadriculado; nombre tipografia libre -> nombre CSS valido; vista previa PDF rota se oculta.
 - Descartar entregable (superadmin/lider): columnas descartado_en/motivo_descarte (migracion corrida en prod, scripts/migrar-agregar-descarte.mjs). API lista excluye descartados (no cuentan en pendientes/retrasados/metricas/calendario); ?descartados=1 solo superadmin/lider. UI: boton Ban en tarjeta con motivo opcional, toggle Descartados (n) con Reactivar. No borra material.
 - Marcas: boton 'Sacar colores del logo' en Editar marca (src/lib/coloresLogo.ts: canvas via drive-thumbnail, ignora transparencia, fusiona tonos, quita mezclas de borde). Probado algoritmo con logos TPC/Ichigo/Plaza/Hotel.
+- Paletas ICHIGO y HOTEL PUNTA GALERÍA cambiadas a colores sacados de sus logos (pedido usuario).
+
+## 2026-12-14 — Reporte PDF pendientes (superadmin)
+- Configuracion: tarjeta "Reporte de pendientes y fechas de entrega", solo superadmin (`src/components/configuracion/ReportePendientesPdf.tsx`).
+- PDF jsPDF texto real, UNA diapositiva 16:9 (`src/lib/pdfPendientes.ts`): letra se ajusta sola; muchas filas -> 2 o 3 tablas lado a lado con columnas esenciales. Probado 6/40/80/150/300 filas, siempre 1 pagina. Pendiente = pendiente/en_proceso/correcciones/en_revision; excluye descartados y demos. Orden por fechaCompromiso; vencidos en rojo con dias de retraso.
+- Filtros: responsable, incluir/excluir "En revision". tsc OK. Sin deploy.
+- Rediseño PDF (estilo app: lima/negro, tarjetas KPI, pastillas de estado/situacion, pie). Periodo: esta semana / proxima semana / este mes / proximo mes / todos + 'incluir atrasados de antes' + 'incluir En revision'. Vista previa en la tarjeta (iframe) antes de descargar.
+- Fix PDF: lo ya entregado (yaSeEntrego: en revision/correcciones/material subido) ya NO sale como atrasado: pastilla 'Entregado', al final de la lista, KPI aparte 'En revision'. 'Atrasados de antes' solo trae lo no entregado. Toggle 'Incluir ya entregados'.
+- PDF: bloque 'Salidas a grabar' (salidas de hoy en adelante dentro del periodo, sin rechazadas; filtro por responsable = responsable produccion o personal asignado). Alto repartido con la tabla para letra pareja. KPI Salidas. Toggle 'Incluir salidas a grabar'.
+- Reporte PDF: periodos nuevos 'Esta y la proxima' (2 semanas), 'Proximas 3 semanas' y 'Elegir fechas' (desde/hasta con DatePicker, ej. hoy al 1 ene). Texto 'Del 14 dic 2026 al 1 ene 2027'.
