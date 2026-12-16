@@ -223,8 +223,8 @@ export function EntregablesPage() {
   const { data: descartados = [] } = useEntregablesDescartados(puedeDescartar);
   // Ver solo lo retrasado (cualquier mes) — superadmin/lider.
   const [soloRetrasados, setSoloRetrasados] = useState(false);
-  // Resumen semanal (pendientes vs cumplidas) — visible por default para superadmin/lider.
-  const [verSemana, setVerSemana] = useState(true);
+  // Resumen semanal (pendientes vs cumplidas) — oculto por default; se abre con "Por semana".
+  const [verSemana, setVerSemana] = useState(false);
   const ahora = new Date();
   const totalRetrasados = entregables.filter((e) => (mostrarDemo || !e.esDemo) && diasRetraso(e, ahora) > 0).length;
   const seleccionado = entregables.find((e) => e.id === seleccionadoId) ?? null;

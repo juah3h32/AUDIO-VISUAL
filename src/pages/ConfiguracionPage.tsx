@@ -24,6 +24,7 @@ import { CodigoActivacionDialog, type DatosCodigo } from "@/components/configura
 import { PASOS_GUIA, SLIDE_GUIA_H, SLIDE_GUIA_W, SlideCapsula, SlidePortada } from "@/components/configuracion/GuiaProduccionDoc";
 import { avisoRecortes, descargarNodoComoPdf } from "@/lib/pdf";
 import { ReportePendientesPdf } from "@/components/configuracion/ReportePendientesPdf";
+import { MapaAlmacenamiento } from "@/components/configuracion/MapaAlmacenamiento";
 import type { GestorRequisicionesPermisos, Usuario } from "@/types";
 
 /** Vista previa a escala de UNA diapositiva (tamaño fijo) dentro de la tarjeta — mismo truco que
@@ -364,6 +365,8 @@ export function ConfiguracionPage() {
       )}
 
       {usuarioActual?.rol === "superadmin" && <ReportePendientesPdf />}
+
+      {usuarioActual?.rol === "superadmin" && <MapaAlmacenamiento />}
 
       {usuarioActual?.rol === "superadmin" && (
         <Card>

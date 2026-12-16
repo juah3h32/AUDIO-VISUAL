@@ -330,3 +330,8 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Barra de cortes (`barraCortes`) con video vertical se mueve a la columna derecha bajo Portadas; el video queda arriba. Ancho del video `min(400px, (85dvh-10rem)*9/16)` para que entre completo a lo alto sin scroll. Miniatura de portada que aun no genera Drive ya no muestra texto alt roto.
 - Video vertical: boton "Vista redes" arriba a la derecha del video (`DriveVideoPlayer`, prendida por defecto en cada carga; se puede ocultar). Pone encima iconos genericos tipo reels (me gusta, comentar, compartir, guardar), cuenta con logo GO, texto y "Audio original" para revisar zonas seguras. Capa sin clics (los controles del video siguen funcionando). Sin logos de Instagram.
 - Video vertical: boton grande play/pausa al centro; en pausa siempre visible, reproduciendo solo aparece al pasar el mouse. Nombre en vista redes: grupoortiz_mexico.
+
+### 2026-12-16 - Mapa de donde se guarda el material
+- Configuracion (solo superadmin): tarjeta "Dónde se guarda el material" (`MapaAlmacenamiento.tsx`). Esquema App -> Drive central -> Base de datos; 3 cajas: Biblioteca (division/tipo/RAW-editado/tema/año/mes, boton Abrir), AV Control (proyecto: Videos, Fotografias, sin fondo, Portadas, Diseños, Guion, Material de apoyo; marca: Logos/Manual/Tipografia; Sistema; Sin proyecto, boton Abrir), Base de datos (que datos guarda). Tabla "Qué va a dónde".
+- Rutas copiadas del codigo (drive-upload-session + biblioteca); si cambian subcarpetas hay que actualizar el mapa. tsc + build OK. No probado en navegador. Sin deploy.
+- Entregables: resumen "Esta semana" (pendientes/cumplidas) ya no sale por defecto; solo con el boton "Por semana".
