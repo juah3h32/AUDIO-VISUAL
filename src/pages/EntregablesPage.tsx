@@ -415,9 +415,9 @@ export function EntregablesPage() {
               barra. Todo a `h-10` (mismo alto que Select/Button por default) para que nada se
               vea mas chico o desalineado que el resto. */}
           <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 xl:flex-nowrap">
               <Select value={filtroPeriodo} onValueChange={(v) => setFiltroPeriodo(v as FiltroPeriodoEntregables)} disabled={soloRetrasados}>
-                <SelectTrigger className="w-full gap-2 sm:w-48" title="Periodo">
+                <SelectTrigger className="w-full gap-2 sm:w-48 xl:w-auto xl:min-w-0 xl:flex-1" title="Periodo">
                   <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
                     <SelectValue>{etiquetaFiltroPeriodo}</SelectValue>
                   </span>
@@ -434,7 +434,7 @@ export function EntregablesPage() {
                 </SelectContent>
               </Select>
               <Select value={filtroProyecto} onValueChange={elegirProyecto}>
-                <SelectTrigger className="w-full gap-2 sm:w-52" title="Proyecto">
+                <SelectTrigger className="w-full gap-2 sm:w-52 xl:w-auto xl:min-w-0 xl:flex-[1.2]" title="Proyecto">
                   <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
                     <SelectValue>{etiquetaFiltroProyecto}</SelectValue>
                   </span>
@@ -450,7 +450,7 @@ export function EntregablesPage() {
                 </SelectContent>
               </Select>
               <Select value={orden} onValueChange={(v) => setOrden(v as OrdenEntregables)}>
-                <SelectTrigger className="w-full gap-2 sm:w-44" title="Ordenar">
+                <SelectTrigger className="w-full gap-2 sm:w-44 xl:w-auto xl:min-w-0 xl:flex-1" title="Ordenar">
                   <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
                     <SelectValue />
                   </span>
@@ -475,11 +475,16 @@ export function EntregablesPage() {
                     }, { replace: true });
                   }}
                 >
-                  <SelectTrigger className="w-full sm:w-52">
-                    <SelectValue placeholder="Todos los responsables" className="min-w-0 flex-1 truncate whitespace-nowrap text-left" />
+                  <SelectTrigger className="w-full sm:w-52 xl:w-auto xl:min-w-0 xl:flex-1">
+                    {/* Sin filtro solo dice "Responsable" (antes "Todos los responsables"). */}
+                    {filtroResponsable === "todos" ? (
+                      <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">Responsable</span>
+                    ) : (
+                      <SelectValue className="min-w-0 flex-1 truncate whitespace-nowrap text-left" />
+                    )}
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="todos">Todos los responsables</SelectItem>
+                    <SelectItem value="todos">Todos</SelectItem>
                     {personasConEntregables.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
                         {p.nombre}
@@ -497,7 +502,7 @@ export function EntregablesPage() {
                   onClick={() => setVerSemana((v) => !v)}
                   title="Pendientes y cumplidas por semana de compromiso"
                   className={cn(
-                    "flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors",
+                    "flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-xs font-medium transition-colors xl:px-2.5",
                     verSemana ? "border-accent bg-accent/15 text-text-primary" : "border-border text-muted-foreground hover:bg-bg-secondary"
                   )}
                 >
@@ -510,7 +515,7 @@ export function EntregablesPage() {
                   onClick={() => setSoloRetrasados((v) => !v)}
                   title="Compromiso vencido y nunca entregado (cualquier mes)"
                   className={cn(
-                    "flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors",
+                    "flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-xs font-medium transition-colors xl:px-2.5",
                     soloRetrasados
                       ? "border-red-300 bg-red-100 text-red-800 dark:border-red-400/30 dark:bg-red-400/15 dark:text-red-300"
                       : "border-border text-muted-foreground hover:bg-bg-secondary"
@@ -534,7 +539,7 @@ export function EntregablesPage() {
                   onClick={() => setVerDescartados((v) => !v)}
                   title="Entregables que ya no se subiran — no cuentan en pendientes ni metricas"
                   className={cn(
-                    "flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors",
+                    "flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-xs font-medium transition-colors xl:px-2.5",
                     verDescartados
                       ? "border-text-primary bg-bg-secondary text-text-primary"
                       : "border-border text-muted-foreground hover:bg-bg-secondary"
@@ -553,7 +558,7 @@ export function EntregablesPage() {
                   onClick={() => setMostrarDemo((v) => !v)}
                   title="Las pruebas de edicion (Demo) estan ocultas por default — este boton las muestra"
                   className={cn(
-                    "flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors",
+                    "flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-xs font-medium transition-colors xl:px-2.5",
                     mostrarDemo
                       ? "border-purple-300 bg-purple-100 text-purple-800 dark:border-purple-400/30 dark:bg-purple-400/15 dark:text-purple-300"
                       : "border-border text-muted-foreground hover:bg-bg-secondary"

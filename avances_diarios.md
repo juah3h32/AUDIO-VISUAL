@@ -335,3 +335,5 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Configuracion (solo superadmin): tarjeta "Dónde se guarda el material" (`MapaAlmacenamiento.tsx`). Esquema App -> Drive central -> Base de datos; 3 cajas: Biblioteca (division/tipo/RAW-editado/tema/año/mes, boton Abrir), AV Control (proyecto: Videos, Fotografias, sin fondo, Portadas, Diseños, Guion, Material de apoyo; marca: Logos/Manual/Tipografia; Sistema; Sin proyecto, boton Abrir), Base de datos (que datos guarda). Tabla "Qué va a dónde".
 - Rutas copiadas del codigo (drive-upload-session + biblioteca); si cambian subcarpetas hay que actualizar el mapa. tsc + build OK. No probado en navegador. Sin deploy.
 - Entregables: resumen "Esta semana" (pendientes/cumplidas) ya no sale por defecto; solo con el boton "Por semana".
+- Entregables: barra de filtros en una sola linea en pantallas xl (selects flexibles, botones sin salto de texto).
+- Filtro responsable: sin filtro dice "Responsable"; opcion de la lista "Todos".
