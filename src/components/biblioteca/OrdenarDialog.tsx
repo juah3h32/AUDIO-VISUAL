@@ -14,14 +14,19 @@ const LOTE = 15;
  * cada archivo suelto (Videos/Fotos/Diseños/Documentos + RAW/Editado + tema + año/mes), aqui se
  * revisa, se desmarca lo que no convenza y se mueve en lotes. No borra nada.
  */
+type ItemPlan = PropuestaOrden & { division: string; divisionNombre: string };
+
 export function OrdenarDialog({
   divisionId,
   divisionNombre,
   desdeId,
+  todas,
   open,
   onOpenChange,
 }: {
   divisionId: string;
+  /** Ordenar TODA la biblioteca: revisa cada division (de una en una) y mueve todo junto. */
+  todas?: { carpetaId: string; nombre: string }[];
   /** Nombre a mostrar: la division o la subcarpeta que se ordena. */
   divisionNombre: string;
   /** Ordenar solo esta subcarpeta de la division (y lo de adentro). Sin esto, toda la division. */
@@ -31,8 +36,24 @@ export function OrdenarDialog({
 }) {
   const qc = useQueryClient();
   const plan = useQuery({
-    queryKey: ["biblioteca", "plan", divisionId, desdeId ?? ""],
-    queryFn: () => planOrden(divisionId, desdeId),
+    queryKey: ["biblioteca", "plan", todas ? "todas" : divisionId, desdeId ?? ""],
+    queryFn: async (): Promise<{ items: ItemPlan[]; truncado: boolean; fallidas: string[] }> => {
+      const objetivos = todas ?? [{ carpetaId: divisionId, nombre: divisionNombre }];
+      const items: ItemPlan[] = [];
+      const fallidas: string[] = [];
+      let truncado = false;
+      for (const d of objetivos) {
+        try {
+          const r = await planOrden(d.carpetaId, todas ? undefined : desdeId);
+          truncado ||= r.truncado;
+          items.push(...r.items.map((i) => ({ ...i, division: d.carpetaId, divisionNombre: d.nombre })));
+        } catch (err) {
+          if (!todas) throw err;
+          fallidas.push(`${d.nombre}: ${err instanceof Error ? err.message : "error"}`);
+        }
+      }
+      return { items, truncado, fallidas };
+    },
     enabled: open,
     staleTime: 0,
     gcTime: 0,
@@ -63,23 +84,33 @@ export function OrdenarDialog({
   const mover = async () => {
     // Agrupados por destino: cada carpeta nueva se crea dentro de un mismo lote (Drive tarda un
     // momento en mostrar en busquedas una carpeta recien creada; entre lotes podria duplicarla).
-    const lista: PropuestaOrden[] = [...elegidos].sort((a, b) => a.hacia.localeCompare(b.hacia));
+    const lista: ItemPlan[] = [...elegidos].sort(
+      (a, b) => a.division.localeCompare(b.division) || a.hacia.localeCompare(b.hacia)
+    );
     const errores: string[] = [];
     setProgreso({ hechos: 0, total: lista.length, errores });
-    for (let i = 0; i < lista.length; i += LOTE) {
-      const lote = lista.slice(i, i + LOTE);
+    // Lotes de una sola division (moverOrden valida contra esa division).
+    const lotes: ItemPlan[][] = [];
+    for (const it of lista) {
+      const ultimo = lotes[lotes.length - 1];
+      if (ultimo && ultimo.length < LOTE && ultimo[0].division === it.division) ultimo.push(it);
+      else lotes.push([it]);
+    }
+    let hechos = 0;
+    for (const [n, lote] of lotes.entries()) {
       try {
         const { resultados } = await moverOrden(
-          divisionId,
+          lote[0].division,
           lote.map(({ id, tipo, estado, tema, anio, mes }) => ({ id, tipo, estado, tema, anio, mes }))
         );
         for (const r of resultados) {
           if (!r.ok) errores.push(`${lote.find((x) => x.id === r.id)?.nombre ?? r.id}: ${r.error}`);
         }
       } catch (err) {
-        errores.push(`Lote ${i / LOTE + 1}: ${err instanceof Error ? err.message : "error"}`);
+        errores.push(`Lote ${n + 1} (${lote[0].divisionNombre}): ${err instanceof Error ? err.message : "error"}`);
       }
-      setProgreso({ hechos: Math.min(i + LOTE, lista.length), total: lista.length, errores: [...errores] });
+      hechos += lote.length;
+      setProgreso({ hechos, total: lista.length, errores: [...errores] });
     }
     qc.invalidateQueries({ queryKey: ["biblioteca"] });
   };
@@ -96,7 +127,7 @@ export function OrdenarDialog({
     <Dialog open={open} onOpenChange={(v) => !moviendo && onOpenChange(v)}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Ordenar {divisionNombre}</DialogTitle>
+          <DialogTitle>{todas ? "Ordenar toda la biblioteca" : `Ordenar ${divisionNombre}`}</DialogTitle>
           <DialogDescription>
             Propuesta según extensión, nombre y carpeta actual. Desmarca lo que no quieras mover. No se borra nada; las
             carpetas viejas quedan vacías.
@@ -104,7 +135,7 @@ export function OrdenarDialog({
         </DialogHeader>
 
         {plan.isLoading ? (
-          <LoadingState label="Revisando archivos…" />
+          <LoadingState label={todas ? `Revisando ${todas.length} divisiones… puede tardar` : "Revisando archivos…"} />
         ) : plan.isError ? (
           <ErrorState
             label={plan.error instanceof Error ? plan.error.message : "No se pudo revisar la carpeta."}
@@ -138,6 +169,9 @@ export function OrdenarDialog({
                 </span>
               ))}
             </div>
+            {plan.data && plan.data.fallidas.length > 0 && (
+              <p className="text-xs text-destructive">No se pudieron revisar: {plan.data.fallidas.join(" · ")}</p>
+            )}
             {plan.data?.truncado && (
               <p className="text-xs text-muted-foreground">Son muchos archivos: se muestran los primeros {items.length}. Al terminar, vuelve a ordenar.</p>
             )}
@@ -160,7 +194,10 @@ export function OrdenarDialog({
                     aria-label={`Mover ${i.nombre}`}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{i.nombre}</p>
+                    <p className="truncate font-medium">
+                      {todas && <span className="mr-1 text-muted-foreground">[{i.divisionNombre}]</span>}
+                      {i.nombre}
+                    </p>
                     <p className="flex flex-wrap items-center gap-1 text-muted-foreground">
                       <span className="truncate">{i.desde}</span>
                       <ArrowRight className="h-3 w-3 shrink-0" />

@@ -207,8 +207,13 @@ export function SubirMaterialDialog({
     const senal = cola.senalDe(tarea);
     const totalBytes = archivos.reduce((a, f) => a + (f.size || 1), 0);
     const subidoBytes = new Array<number>(archivos.length).fill(0);
+    let hechos = 0;
     const reportar = () =>
-      cola.actualizarProgreso(tarea, Math.round((subidoBytes.reduce((a, b) => a + b, 0) / totalBytes) * 100));
+      cola.actualizarProgreso(tarea, Math.round((subidoBytes.reduce((a, b) => a + b, 0) / totalBytes) * 100), {
+        hechos,
+        total: archivos.length,
+      });
+    reportar();
     const subirUno = async (file: File, i: number) => {
       const ym = mesDe(file);
       const [anio, mes] = ym.split("-").map(Number);
@@ -225,18 +230,32 @@ export function SubirMaterialDialog({
           reportar();
         },
       });
+      subidoBytes[i] = file.size || 1;
+      hechos++;
+      reportar();
     };
     const indices = archivos.map((_, i) => i);
     const chicos = indices.filter((i) => archivos[i].size <= LIMITE_PARALELO_BYTES);
     const pesados = indices.filter((i) => archivos[i].size > LIMITE_PARALELO_BYTES);
+    // Una foto que falla (aun tras reintentos) ya no tumba el lote: se sigue con las demas y al
+    // final se dice cuantas faltaron. Cancelar si detiene todo.
     let fallo: unknown;
+    let fallidas = 0;
     for (const [grupo, limite] of [[chicos, EN_PARALELO], [pesados, 1]] as const) {
-      if (fallo !== undefined || grupo.length === 0) continue;
-      const r = await enParalelo(grupo, limite, (i) => subirUno(archivos[i], i));
-      fallo = r.error;
+      if (esCancelada(fallo) || grupo.length === 0) continue;
+      const r = await enParalelo(grupo, limite, (i) => subirUno(archivos[i], i), { continuarSiFalla: true });
+      fallo ??= r.error;
+      if (esCancelada(r.error)) fallo = r.error;
+      fallidas += r.fallidas;
     }
-    if (fallo === undefined) cola.marcarLista(tarea);
-    else if (!esCancelada(fallo)) cola.marcarError(tarea, fallo instanceof Error ? fallo.message : "Fallo la subida.");
+    if (fallidas === 0 && !esCancelada(fallo)) cola.marcarLista(tarea);
+    else if (!esCancelada(fallo) || fallidas > 0) {
+      const motivo = fallo instanceof Error ? fallo.message : "Fallo la subida.";
+      cola.marcarError(
+        tarea,
+        archivos.length > 1 ? `Subieron ${hechos} de ${archivos.length}. Fallaron ${fallidas}: ${motivo}` : motivo
+      );
+    }
     qc.invalidateQueries({ queryKey: ["biblioteca"] });
   };
 

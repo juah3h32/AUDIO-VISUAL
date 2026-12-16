@@ -69,7 +69,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Con Content-Type "application/octet-stream" (lo manda el cliente), @vercel/node entrega el
   // body ya como Buffer crudo — no hace falta parsear nada aqui.
-  const body = req.body as Buffer | undefined;
+  // "bytes */total" = consulta de estado (cuantos bytes ya tiene Drive) para reanudar tras un
+  // fallo: va sin cuerpo.
+  const esConsulta = /^bytes \*\/\d+$/.test(contentRange);
+  const body = esConsulta ? Buffer.alloc(0) : (req.body as Buffer | undefined);
   if (!body || !Buffer.isBuffer(body)) {
     res.status(400).json({ error: "Cuerpo de la peticion invalido (se esperaban bytes crudos)." });
     return;

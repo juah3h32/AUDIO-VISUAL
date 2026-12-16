@@ -53,7 +53,7 @@ function subirUnChunk(
   rangoBytes: string,
   onProgress?: (porcentajeDelChunk: number) => void,
   signal?: AbortSignal
-): Promise<{ status: number; body: string }> {
+): Promise<{ status: number; body: string; rango: string | null }> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(errorCancelada());
     const xhr = new XMLHttpRequest();
@@ -69,11 +69,39 @@ function subirUnChunk(
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
     };
-    xhr.onload = () => resolve({ status: xhr.status, body: xhr.responseText });
+    xhr.onload = () => resolve({ status: xhr.status, body: xhr.responseText, rango: xhr.getResponseHeader("Range") });
     xhr.onerror = () => reject(new Error("Error de red al subir a Drive."));
     xhr.send(chunk);
   });
 }
+
+/** Codigos pasajeros (Drive/Vercel saturados, red): se reintenta en vez de tirar la subida. */
+function esReintentable(status: number): boolean {
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
+function esperar(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(errorCancelada());
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", alCancelar);
+      resolve();
+    }, ms);
+    const alCancelar = () => {
+      clearTimeout(t);
+      reject(errorCancelada());
+    };
+    signal?.addEventListener("abort", alCancelar, { once: true });
+  });
+}
+
+/** "bytes=0-12345" -> 12346 (siguiente byte que Drive espera). */
+function siguienteByte(rango: string | null, porDefecto: number): number {
+  const fin = rango ? /-(\d+)\s*$/.exec(rango)?.[1] : undefined;
+  return fin !== undefined ? Number(fin) + 1 : porDefecto;
+}
+
+const REINTENTOS_CHUNK = 5;
 
 async function subirBytesPorChunks(
   file: File,
@@ -82,37 +110,62 @@ async function subirBytesPorChunks(
   signal?: AbortSignal
 ): Promise<{ id: string }> {
   const total = file.size || 1;
-  let subido = 0;
+  const leerId = (body: string) => {
+    try {
+      return JSON.parse(body) as { id: string };
+    } catch {
+      throw new Error("Drive no entrego el id del archivo subido.");
+    }
+  };
 
-  for (let inicio = 0; inicio < total; inicio += TAMANO_CHUNK) {
+  // Antes: un solo pedazo que fallara (red, 500/503 de Drive, 429 por muchas fotos a la vez)
+  // tiraba la foto entera, y con ella todo el lote. Ahora se reintenta con espera creciente y se
+  // le pregunta a Drive cuantos bytes ya tiene ("bytes */total") para seguir desde ahi.
+  let inicio = 0;
+  let fallos = 0;
+  while (inicio < total) {
+    if (signal?.aborted) throw errorCancelada();
     const fin = Math.min(inicio + TAMANO_CHUNK, total);
     const chunk = file.slice(inicio, fin);
-    const rangoBytes = `bytes ${inicio}-${fin - 1}/${total}`;
-
-    if (signal?.aborted) throw errorCancelada();
-    const { status, body } = await subirUnChunk(
-      chunk,
-      sessionUrl,
-      rangoBytes,
-      (pctChunk) => {
-        if (!onProgress) return;
-        const subidoConEste = subido + (pctChunk / 100) * chunk.size;
-        onProgress(Math.round((subidoConEste / total) * 100));
-      },
-      signal
-    );
-    subido = fin;
-
-    if (status === 200 || status === 201) {
-      try {
-        return JSON.parse(body) as { id: string };
-      } catch {
-        throw new Error("Drive no entrego el id del archivo subido.");
-      }
+    const desde = inicio;
+    let r: { status: number; body: string; rango: string | null } | null = null;
+    try {
+      r = await subirUnChunk(
+        chunk,
+        sessionUrl,
+        `bytes ${inicio}-${fin - 1}/${total}`,
+        (pctChunk) => {
+          if (!onProgress) return;
+          onProgress(Math.round(((desde + (pctChunk / 100) * chunk.size) / total) * 100));
+        },
+        signal
+      );
+    } catch (e) {
+      if (esCancelada(e)) throw e;
     }
-    // 308 = "falta mas" (protocolo normal de subida reanudable) — sigue con el siguiente pedazo.
-    if (status !== 308) {
-      throw new Error(`No se pudo subir el archivo a Drive (codigo ${status}).`);
+
+    if (r && (r.status === 200 || r.status === 201)) return leerId(r.body);
+    // 308 = "falta mas" (protocolo normal de subida reanudable).
+    if (r && r.status === 308) {
+      inicio = siguienteByte(r.rango, fin);
+      fallos = 0;
+      continue;
+    }
+    if (r && !esReintentable(r.status)) {
+      throw new Error(`No se pudo subir el archivo a Drive (codigo ${r.status}).`);
+    }
+    if (++fallos > REINTENTOS_CHUNK) {
+      throw new Error(r ? `No se pudo subir el archivo a Drive (codigo ${r.status}).` : "Error de red al subir a Drive.");
+    }
+    await esperar(Math.min(1000 * 2 ** (fallos - 1), 15000) + Math.random() * 500, signal);
+    try {
+      const q = await subirUnChunk(new Blob([]), sessionUrl, `bytes */${total}`, undefined, signal);
+      if (q.status === 200 || q.status === 201) return leerId(q.body);
+      if (q.status === 308) inicio = siguienteByte(q.rango, 0);
+      else if (q.status === 404 || q.status === 410) throw new Error("La sesion de subida de Drive expiro. Vuelve a intentar.");
+    } catch (e) {
+      if (esCancelada(e) || (e instanceof Error && e.message.startsWith("La sesion"))) throw e;
+      // sin respuesta: se reintenta el mismo pedazo en la siguiente vuelta
     }
   }
 
@@ -145,6 +198,20 @@ async function compartirEnDriveCentral(id: string): Promise<void> {
  * nuestra funcion serverless (sin eso, un video grande chocaria con el limite de tamaño de
  * request de Vercel).
  */
+/** fetch que reintenta 429/5xx/red (muchas fotos a la vez saturan Drive un momento). */
+async function pedirConReintento(url: string, init: RequestInit): Promise<Response> {
+  for (let intento = 0; ; intento++) {
+    try {
+      const res = await fetch(url, init);
+      if (!esReintentable(res.status) || intento >= 3) return res;
+    } catch (e) {
+      if (init.signal?.aborted || (e instanceof Error && e.name === "AbortError")) throw errorCancelada();
+      if (intento >= 3) throw e;
+    }
+    await esperar(1000 * 2 ** intento + Math.random() * 500, init.signal ?? undefined);
+  }
+}
+
 export async function subirArchivoCentralizado(
   file: File,
   opciones: {
@@ -168,7 +235,7 @@ export async function subirArchivoCentralizado(
   if (signal?.aborted) throw errorCancelada();
 
   async function abrirSesionYSubir(intentarReemplazo: boolean) {
-    const sesionRes = await fetch("/api/drive-upload-session", {
+    const sesionRes = await pedirConReintento("/api/drive-upload-session", {
       method: "POST",
       signal,
       credentials: "include",
@@ -186,7 +253,7 @@ export async function subirArchivoCentralizado(
         fileIdExistente: intentarReemplazo ? fileIdExistente : undefined,
       }),
     });
-    const sesionData = (await sesionRes.json()) as { sessionUrl?: string; carpetaId?: string | null; error?: string };
+    const sesionData = (await sesionRes.json().catch(() => ({}))) as { sessionUrl?: string; carpetaId?: string | null; error?: string };
     if (!sesionRes.ok || !sesionData.sessionUrl) {
       throw new Error(sesionData.error || "No se pudo iniciar la subida a Drive.");
     }
@@ -250,27 +317,34 @@ export async function moverABasuraDrive(fileId: string): Promise<void> {
 
 /**
  * Corre `fn` sobre cada elemento con a lo mas `limite` a la vez (fotos: varias en paralelo; un
- * video grande conviene de a uno). Si una falla o se cancela, ya no arranca las que faltan, espera
- * a las que iban en curso y lanza el primer error. `resultados[i]` queda undefined si no termino.
+ * video grande conviene de a uno). Una cancelacion siempre detiene las que faltan. Otro error:
+ * por defecto tambien; con `continuarSiFalla` se sigue con las demas (100 fotos no se caen por
+ * una). `error` = primer error; `fallidas` = cuantas fallaron sin ser cancelacion.
+ * `resultados[i]` queda undefined si no termino.
  */
 export async function enParalelo<T, R>(
   items: T[],
   limite: number,
-  fn: (item: T, i: number) => Promise<R>
-): Promise<{ resultados: (R | undefined)[]; error?: unknown }> {
+  fn: (item: T, i: number) => Promise<R>,
+  opciones: { continuarSiFalla?: boolean } = {}
+): Promise<{ resultados: (R | undefined)[]; error?: unknown; fallidas: number }> {
   const resultados: (R | undefined)[] = new Array(items.length);
   let siguiente = 0;
   let error: unknown;
+  let detener = false;
+  let fallidas = 0;
   const trabajador = async () => {
-    while (error === undefined && siguiente < items.length) {
+    while (!detener && siguiente < items.length) {
       const i = siguiente++;
       try {
         resultados[i] = await fn(items[i], i);
       } catch (e) {
         if (error === undefined) error = e;
+        if (esCancelada(e) || !opciones.continuarSiFalla) detener = true;
+        if (!esCancelada(e)) fallidas++;
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limite, items.length) }, trabajador));
-  return { resultados, error };
+  return { resultados, error, fallidas };
 }

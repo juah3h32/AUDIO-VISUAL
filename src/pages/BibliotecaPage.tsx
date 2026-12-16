@@ -92,6 +92,7 @@ export function BibliotecaPage() {
 
   // La ruta reportada puede ser de la carpeta anterior mientras carga la nueva: solo vale si su
   // ultimo tramo es la carpeta abierta.
+  const [ordenarTodoAbierto, setOrdenarTodoAbierto] = useState(false);
   const rutaVigente = carpetaId && rutaActual?.[rutaActual.length - 1]?.id === carpetaId ? rutaActual : null;
 
   return (
@@ -101,6 +102,11 @@ export function BibliotecaPage() {
           <a href={info.data.raizUrl} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
             <ExternalLink className="h-3.5 w-3.5" /> Abrir en Drive
           </a>
+        )}
+        {info.data?.puedeBorrar && !carpetaId && (
+          <Button size="sm" variant="outline" onClick={() => setOrdenarTodoAbierto(true)}>
+            <Wand2 className="h-3.5 w-3.5" /> Ordenar toda la biblioteca
+          </Button>
         )}
         {info.data?.puedeBorrar && (
           <Button
@@ -189,6 +195,16 @@ export function BibliotecaPage() {
           void crearEstructuraEnTodas();
         }}
       />
+
+      {info.data?.puedeBorrar && (
+        <OrdenarDialog
+          divisionId=""
+          divisionNombre="toda la biblioteca"
+          todas={info.data.divisiones.map((d) => ({ carpetaId: d.carpetaId, nombre: d.nombre }))}
+          open={ordenarTodoAbierto}
+          onOpenChange={setOrdenarTodoAbierto}
+        />
+      )}
 
       {info.data && (
         <SubirMaterialDialog
@@ -519,18 +535,31 @@ function GridArchivos({
               <button
                 type="button"
                 onClick={() => (previsualizable ? setViendo(a) : window.open(a.verEnDrive, "_blank", "noreferrer"))}
-                className="relative flex aspect-video items-center justify-center bg-bg-secondary"
+                className="group/mini relative aspect-[4/3] w-full overflow-hidden bg-bg-secondary"
                 aria-label={`Ver ${a.nombre}`}
               >
-                {a.miniatura ? (
-                  <img
-                    src={`/api/drive-thumbnail?id=${encodeURIComponent(a.id)}&size=400`}
-                    alt=""
-                    loading="lazy"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <Icono className="h-8 w-8 text-muted-foreground" />
+                {/* Caja fija 4:3 para que la cuadricula no se descuadre: la foto vertical u
+                    horizontal se ve completa (contain) y el hueco se rellena con la misma foto
+                    desenfocada. El icono queda detras por si la miniatura no carga. */}
+                <Icono className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-muted-foreground" />
+                {a.miniatura && (
+                  <>
+                    <img
+                      src={`/api/drive-thumbnail?id=${encodeURIComponent(a.id)}&size=400`}
+                      alt=""
+                      aria-hidden
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-xl"
+                      onError={(e) => (e.currentTarget.style.display = "none")}
+                    />
+                    <img
+                      src={`/api/drive-thumbnail?id=${encodeURIComponent(a.id)}&size=400`}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-contain transition-transform duration-200 group-hover/mini:scale-[1.03]"
+                      onError={(e) => (e.currentTarget.style.display = "none")}
+                    />
+                  </>
                 )}
                 {(() => {
                   const edad = antiguedad(a.modificado);

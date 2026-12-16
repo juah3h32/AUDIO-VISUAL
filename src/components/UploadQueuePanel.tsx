@@ -35,9 +35,9 @@ export function UploadQueuePanel() {
                 type="button"
                 onClick={() => cancelarTarea(t.id)}
                 className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-red-50 hover:text-destructive dark:hover:bg-red-400/10"
-                title="Cancelar subida (lo que ya terminó de subir se queda)"
+                title="Cancelar toda la subida (lo que ya terminó de subir se queda)"
               >
-                Cancelar
+                {t.total && t.total > 1 ? "Cancelar todo" : "Cancelar"}
               </button>
             ) : (
               <button
@@ -53,13 +53,28 @@ export function UploadQueuePanel() {
           {t.estado === "error" ? (
             <p className="text-[11px] text-destructive">{t.error}</p>
           ) : t.estado === "cancelada" ? (
-            <p className="text-[11px] text-muted-foreground">Cancelada ({t.progreso}%). Lo que alcanzó a terminar se quedó.</p>
+            <p className="text-[11px] text-muted-foreground">
+              Cancelada{t.total && t.total > 1 ? `: subieron ${t.hechos ?? 0} de ${t.total}` : ` (${t.progreso}%)`}. Lo que alcanzó a
+              terminar se quedó.
+            </p>
           ) : (
-            <div className="flex items-center gap-2">
-              <Progress value={t.progreso} className={cn("h-1.5", t.estado === "lista" && "opacity-60")} />
-              <span className="shrink-0 text-[10px] text-muted-foreground">
-                {t.estado === "lista" ? "Listo" : `${t.progreso}%`}
-              </span>
+            <div className="space-y-1">
+              {t.total && t.total > 1 ? (
+                <div className="flex items-baseline justify-between text-[11px]">
+                  <span className="font-semibold tabular-nums text-text-primary">
+                    {t.hechos ?? 0} de {t.total}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">{t.estado === "lista" ? "Listo" : `${t.progreso}%`}</span>
+                </div>
+              ) : null}
+              <div className="flex items-center gap-2">
+                <Progress value={t.progreso} className={cn("h-2", t.estado === "lista" && "opacity-60")} />
+                {!(t.total && t.total > 1) && (
+                  <span className="shrink-0 text-[10px] text-muted-foreground">
+                    {t.estado === "lista" ? "Listo" : `${t.progreso}%`}
+                  </span>
+                )}
+              </div>
             </div>
           )}
         </div>

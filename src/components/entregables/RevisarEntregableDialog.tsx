@@ -374,6 +374,18 @@ export function RevisarEntregableDialog({
       setErrorBorrarComentario(e instanceof Error ? e.message : "No se pudo eliminar el comentario.");
     }
   };
+  // Cambio de fecha de entrega: confirmacion en modal centrado (antes window.confirm).
+  const [fechaPropuesta, setFechaPropuesta] = useState<string | null>(null);
+  const [errorFecha, setErrorFecha] = useState<string | null>(null);
+  const confirmarCambioFecha = async () => {
+    if (!entregable || !fechaPropuesta) return;
+    try {
+      await cambiarFecha.mutateAsync({ id: entregable.id, fechaCompromiso: fechaPropuesta });
+      setFechaPropuesta(null);
+    } catch (e) {
+      setErrorFecha(e instanceof Error ? e.message : "No se pudo cambiar la fecha.");
+    }
+  };
   const anclarFotos = useAnclarFotosComentarios(entregable?.id ?? "");
   // Controles de ordenar/borrar fotos ocultos por defecto — antes cada miniatura cargaba 7
   // botones a la vez y tapaban la foto que se estaba revisando.
@@ -868,7 +880,7 @@ export function RevisarEntregableDialog({
       const reportar = () => {
         const total = pcts.reduce((a, b) => a + b, 0) / archivos.length;
         setProgresoFotos({ actual: terminadas, total: archivos.length, pct: Math.round(total) });
-        actualizarProgreso(tareaId, Math.round(total));
+        actualizarProgreso(tareaId, Math.round(total), { hechos: terminadas, total: archivos.length });
       };
       const subirUna = async (file: File, i: number) => {
         if (cancelarFotosRef.current) throw errorCancelada();
@@ -893,18 +905,23 @@ export function RevisarEntregableDialog({
       const resultados: (string | undefined)[] = new Array(archivos.length);
       let errorSubida: unknown;
       let desde = 0;
-      if (!carpetaId) {
+      // Sin carpeta conocida: de una en una hasta que alguna la resuelva (si la primera falla,
+      // no se tira todo el lote); en paralelo crearian carpetas repetidas.
+      while (!carpetaId && desde < archivos.length && !senal?.aborted && !cancelarFotosRef.current) {
         try {
-          resultados[0] = await subirUna(archivos[0], 0);
+          resultados[desde] = await subirUna(archivos[desde], desde);
         } catch (e) {
-          errorSubida = e;
+          errorSubida ??= e;
+          if (esCancelada(e)) break;
         }
-        desde = 1;
+        desde++;
       }
-      if (errorSubida === undefined && desde < archivos.length) {
-        const r = await enParalelo(archivos.slice(desde), FOTOS_EN_PARALELO, (f, j) => subirUna(f, desde + j));
+      if (!esCancelada(errorSubida) && desde < archivos.length) {
+        const r = await enParalelo(archivos.slice(desde), FOTOS_EN_PARALELO, (f, j) => subirUna(f, desde + j), {
+          continuarSiFalla: true,
+        });
         r.resultados.forEach((u, j) => (resultados[desde + j] = u));
-        errorSubida = r.error;
+        errorSubida ??= r.error;
       }
       // En el orden en que se eligieron (aunque terminen en otro orden).
       const nuevas = resultados.filter((u): u is string => Boolean(u));
@@ -3298,11 +3315,8 @@ export function RevisarEntregableDialog({
                   className="h-7 w-auto gap-2 px-2 py-0 text-xs"
                   onChange={(iso) => {
                     if (!iso || iso === entregable.fechaCompromiso) return;
-                    if (!window.confirm(`¿Cambiar la fecha de entrega de ${formatFecha(entregable.fechaCompromiso)} a ${formatFecha(iso)}?`)) return;
-                    cambiarFecha.mutate(
-                      { id: entregable.id, fechaCompromiso: iso },
-                      { onError: (err) => window.alert(err instanceof Error ? err.message : "No se pudo cambiar la fecha.") }
-                    );
+                    setErrorFecha(null);
+                    setFechaPropuesta(iso);
                   }}
                 />
               </div>
@@ -3672,6 +3686,34 @@ export function RevisarEntregableDialog({
         )}
       </DialogContent>
     </Dialog>
+    <ConfirmDialog
+      open={fechaPropuesta !== null}
+      onOpenChange={(o) => {
+        if (!o && !cambiarFecha.isPending) setFechaPropuesta(null);
+      }}
+      title="¿Cambiar la fecha de entrega?"
+      confirmLabel={cambiarFecha.isPending ? "Guardando..." : "Cambiar fecha"}
+      onConfirm={confirmarCambioFecha}
+      description={
+        <div className="space-y-3">
+          <div className="flex items-center justify-center gap-3 rounded-md border border-border bg-bg-secondary px-3 py-3">
+            <div className="text-center">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Antes</p>
+              <p className="text-sm font-medium text-muted-foreground line-through">
+                {entregable?.fechaCompromiso ? formatFecha(entregable.fechaCompromiso) : "Sin fecha"}
+              </p>
+            </div>
+            <span className="text-muted-foreground">→</span>
+            <div className="text-center">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Nueva</p>
+              <p className="text-sm font-semibold text-text-primary">{fechaPropuesta ? formatFecha(fechaPropuesta) : ""}</p>
+            </div>
+          </div>
+          <p>Se actualiza en calendario, atrasos y reporte de pendientes.</p>
+          {errorFecha && <p className="text-sm text-destructive">{errorFecha}</p>}
+        </div>
+      }
+    />
     <ConfirmDialog
       open={comentarioABorrar !== null}
       onOpenChange={(o) => {

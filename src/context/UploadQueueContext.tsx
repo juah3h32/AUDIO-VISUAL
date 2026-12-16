@@ -6,12 +6,15 @@ export interface TareaSubida {
   progreso: number;
   estado: "subiendo" | "lista" | "error" | "cancelada";
   error?: string;
+  /** Lotes: cuantos archivos van terminados de cuantos (ej. 10 de 100). */
+  hechos?: number;
+  total?: number;
 }
 
 interface UploadQueueValue {
   tareas: TareaSubida[];
   iniciarTarea: (nombre: string) => string;
-  actualizarProgreso: (id: string, progreso: number) => void;
+  actualizarProgreso: (id: string, progreso: number, conteo?: { hechos: number; total: number }) => void;
   marcarLista: (id: string) => void;
   marcarError: (id: string, error: string) => void;
   quitarTarea: (id: string) => void;
@@ -53,8 +56,10 @@ export function UploadQueueProvider({ children }: { children: ReactNode }) {
     return id;
   }, []);
 
-  const actualizarProgreso = useCallback((id: string, progreso: number) => {
-    setTareas((actual) => actual.map((t) => (t.id === id && t.estado === "subiendo" ? { ...t, progreso } : t)));
+  const actualizarProgreso = useCallback((id: string, progreso: number, conteo?: { hechos: number; total: number }) => {
+    setTareas((actual) =>
+      actual.map((t) => (t.id === id && t.estado === "subiendo" ? { ...t, progreso, ...(conteo ?? {}) } : t))
+    );
   }, []);
 
   const marcarLista = useCallback(

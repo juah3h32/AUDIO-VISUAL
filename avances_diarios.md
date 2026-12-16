@@ -285,3 +285,22 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Cancelar: `UploadQueueContext` con AbortController por tarea (`senalDe`, `cancelarTarea`, estado "cancelada"); boton "Cancelar" en la tarjeta flotante; `subirArchivoCentralizado({ signal })` aborta XHR del chunk y fetch de sesion. Conectado en fotos, fotos sin fondo, video, version alterna, diseño, correccion de foto y Biblioteca. "Detener" de fotos tambien corta lo que va a medias. Lo ya subido se queda.
 - Evidencia: `tsc` + build OK; prueba de `enParalelo` (200 items: max 6 concurrentes, orden ok; cancelacion detiene nuevas). No probado subiendo a Drive real. Sin deploy.
 - No cubierto: material de apoyo y guion PDF (1 archivo chico, sin tarjeta en la cola) no se pueden cancelar.
+
+### 2026-12-16 - Modal cambio de fecha y miniaturas de Biblioteca
+- Cambiar fecha de entrega: `window.confirm` reemplazado por `ConfirmDialog` centrado (Antes tachada -> Nueva, error dentro del modal). `RevisarEntregableDialog.tsx`.
+- Biblioteca: miniatura en caja fija 4:3 con `overflow-hidden`; foto completa con `object-contain` y fondo de la misma foto desenfocada. Antes las verticales estiraban la tarjeta y descuadraban la cuadricula. Icono de respaldo detras si la miniatura falla. `BibliotecaPage.tsx`.
+- tsc y build OK. No probado en navegador.
+
+### 2026-12-16 - Bug subida de fotos a Drive + barra "X de N"
+- Causa probable del error: sin reintentos; un pedazo (3 MB) que fallaba (red, 503, 429 por 6 fotos a la vez) tiraba la foto, y `enParalelo` detenia TODO el lote con la primera falla.
+- `driveService.ts`: `subirBytesPorChunks` reintenta hasta 5 veces con espera creciente y consulta a Drive cuantos bytes tiene (`bytes */total`) para reanudar sin duplicar. Sesion de subida con reintento (`pedirConReintento`). `enParalelo(..., { continuarSiFalla })` sigue con las demas; cancelar si detiene todo; devuelve `fallidas`.
+- `api/drive-upload-chunk.ts`: acepta la consulta de estado sin cuerpo.
+- Fotos de entregable: si la 1a foto falla al resolver carpeta, prueba con la siguiente (antes se caia el lote).
+- Biblioteca: al final "Subieron X de N. Fallaron M: motivo".
+- Tarjeta flotante: "10 de 100" + porcentaje + barra; un solo boton "Cancelar todo" por lote.
+- Evidencia: tsc, lint:api, build OK. Simulacion con Drive falso (40 archivos de 7 MB, 1 de cada 3 pedidos falla, incluido respuesta perdida con bytes ya recibidos): 40/40 ok; cancelacion detiene todo. No probado con Drive real; no vi el mensaje de error exacto del usuario (logs de Vercel vacios). Sin deploy.
+
+### 2026-12-16 - Ordenar toda la biblioteca
+- Boton "Ordenar toda la biblioteca" en la raiz (superadmin/lider): `OrdenarDialog` con prop `todas` revisa cada division en serie, junta la propuesta (con [Division] en cada archivo), se desmarca lo que no se quiera y mueve en lotes de una sola division (moverOrden valida contra esa division). Divisiones que fallen al revisar se avisan sin tumbar las demas.
+- Miniaturas 4:3 (entrada anterior) siguen pendientes de deploy.
+- tsc + build OK. No probado en navegador ni contra Drive real. No ejecute el orden: mover archivos en Drive lo hace el usuario con el boton tras revisar la propuesta. Sin deploy.
