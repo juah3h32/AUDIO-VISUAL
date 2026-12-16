@@ -314,3 +314,8 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Bug: la miniatura salia rota porque `<img>` usaba el link de vista de Drive (no es imagen). Ahora `/api/drive-thumbnail?id=...&size=640`.
 - Bloque movido arriba de "Observaciones" (antes al fondo del panel): tira horizontal de miniaturas 16:9 con "Descargar" y quitar encima de la imagen; boton "Subir portada"/"Agregar" en el encabezado.
 - tsc + build OK. No probado en navegador. Sin deploy.
+
+### 2026-12-16 - Portadas compactas y opciones
+- Bloque de portadas mas compacto (miniaturas w-32, menos padding) y lista de Observaciones con tope menor (lg 34dvh) para bajar menos.
+- Varias portadas = "Opción 1/2..." sobre cada miniatura; con 1 portada aparece hueco punteado "Opción 2" para subir la otra. Boton "Subir portadas"/"Agregar opción" (ya aceptaba varias a la vez).
+- tsc + build OK. No probado en navegador. Sin deploy.

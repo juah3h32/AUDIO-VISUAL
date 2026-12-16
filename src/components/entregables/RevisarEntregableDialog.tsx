@@ -2247,7 +2247,7 @@ export function RevisarEntregableDialog({
   const puedeSubirPortadas = puedeEditarMaterial || puedeAsignarEntregables(usuario);
   const portadas = entregable.portadas ?? [];
   const bloquePortadas = !esFoto && !esDiseno && !esPaginaWeb && (puedeSubirPortadas || portadas.length > 0) && (
-    <div className="space-y-2 rounded-xl border border-border bg-gradient-to-b from-bg-secondary/70 to-card p-3">
+    <div className="space-y-1.5 rounded-xl border border-border bg-bg-secondary/40 p-2">
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-sm font-semibold text-text-primary">
           <ImageIcon className="h-4 w-4 text-accent" /> Portadas
@@ -2267,7 +2267,7 @@ export function RevisarEntregableDialog({
               disabled={subiendoPortadas}
             >
               <Upload className="h-3.5 w-3.5" />
-              {subiendoPortadas ? "Subiendo..." : portadas.length > 0 ? "Agregar" : "Subir portada"}
+              {subiendoPortadas ? "Subiendo..." : portadas.length > 0 ? "Agregar opción" : "Subir portadas"}
             </Button>
           </>
         )}
@@ -2279,8 +2279,13 @@ export function RevisarEntregableDialog({
             return (
               <div
                 key={url}
-                className="group relative aspect-video w-40 shrink-0 overflow-hidden rounded-lg bg-black ring-1 ring-border"
+                className="group relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg bg-black ring-1 ring-border"
               >
+                {portadas.length > 1 && (
+                  <span className="pointer-events-none absolute left-1 top-1 z-10 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    Opción {i + 1}
+                  </span>
+                )}
                 {/* Miniatura real via /api/drive-thumbnail (el link de Drive no es una imagen). */}
                 {fileId ? (
                   <a href={url} target="_blank" rel="noreferrer" title="Ver en grande">
@@ -2294,12 +2299,12 @@ export function RevisarEntregableDialog({
                 ) : (
                   <ImageIcon className="absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 text-white/50" />
                 )}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-end gap-1 bg-gradient-to-t from-black/75 to-transparent p-1.5 pt-5">
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-end gap-1 bg-gradient-to-t from-black/75 to-transparent p-1 pt-4">
                   {fileId && (
                     <BotonDescargar
                       fileId={fileId}
                       nombre={`${entregable.nombre} - portada ${i + 1}`}
-                      className="pointer-events-auto flex h-7 items-center gap-1 rounded-md bg-white/95 px-2 text-[11px] font-semibold text-black shadow hover:bg-white disabled:opacity-70"
+                      className="pointer-events-auto flex h-6 items-center gap-1 rounded-md bg-white/95 px-1.5 text-[10px] font-semibold text-black shadow hover:bg-white disabled:opacity-70"
                       aria-label={`Descargar portada ${i + 1}`}
                     >
                       Descargar
@@ -2309,7 +2314,7 @@ export function RevisarEntregableDialog({
                     <button
                       type="button"
                       onClick={() => onEliminarPortada(url)}
-                      className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-white hover:bg-destructive"
+                      className="pointer-events-auto flex h-6 w-6 items-center justify-center rounded-md bg-black/60 text-white hover:bg-destructive"
                       title="Quitar portada"
                       aria-label={`Quitar portada ${i + 1}`}
                     >
@@ -2320,9 +2325,22 @@ export function RevisarEntregableDialog({
               </div>
             );
           })}
+          {/* Hueco para la 2a opcion: Community elige entre una u otra. */}
+          {puedeSubirPortadas && portadas.length === 1 && (
+            <button
+              type="button"
+              onClick={() => inputPortadasRef.current?.click()}
+              disabled={subiendoPortadas}
+              className="flex aspect-video w-32 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-border text-[11px] text-muted-foreground hover:border-accent hover:text-text-primary"
+            >
+              <Upload className="h-3.5 w-3.5" /> Opción 2
+            </button>
+          )}
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground">Aún no hay portada. Súbela para que Community la descargue al publicar.</p>
+        <p className="text-xs text-muted-foreground">
+          Sin portada. Puedes subir 2 o más opciones a la vez para que Community elija.
+        </p>
       )}
       {errorPortadas && <p className="text-xs text-destructive">{errorPortadas}</p>}
     </div>
@@ -3123,7 +3141,7 @@ export function RevisarEntregableDialog({
         <div
           className={cn(
             "space-y-3 overflow-y-auto rounded-md border border-border bg-bg-secondary/40 p-3 sin-barra",
-            layoutLado ? "max-h-56 lg:max-h-[46dvh]" : "max-h-56"
+            layoutLado ? "max-h-48 lg:max-h-[34dvh]" : "max-h-48"
           )}
         >
           {comentarios.length === 0 && (
