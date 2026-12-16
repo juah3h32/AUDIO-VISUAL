@@ -319,3 +319,14 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Bloque de portadas mas compacto (miniaturas w-32, menos padding) y lista de Observaciones con tope menor (lg 34dvh) para bajar menos.
 - Varias portadas = "Opción 1/2..." sobre cada miniatura; con 1 portada aparece hueco punteado "Opción 2" para subir la otra. Boton "Subir portadas"/"Agregar opción" (ya aceptaba varias a la vez).
 - tsc + build OK. No probado en navegador. Sin deploy.
+
+### 2026-12-16 - Revision de video vertical mas ancha + barra de cortes clara
+- Video vertical (player): panel derecho se parte en 2 columnas en pantallas xl (preparacion: indicaciones/guion/material/tareas | revision: aprobar/portadas/observaciones/subir), ancho hasta 880px (`dividirPanel`). Columna vacia se oculta (`empty:hidden`), asi Community ve solo la de revision a todo el ancho.
+- Barra de botones rapidos: ya no negra; tarjeta clara con borde, chips grises que se ponen rojos al pasar, minuto marcado en pildora.
+- tsc + build OK. No probado en navegador (layout depende del ancho de pantalla). Sin deploy.
+- Fix: en navegador las 2 columnas salian aplastadas (dialogo w-fit + flex-1 = ancho minimo). Ahora ancho fijo `xl:w-[min(820px,calc(95vw-32rem))]` y `xl:flex-none`: ~400px por columna.
+- Fix 2: con el panel de 820px el video vertical quedaba como tira (el flex lo encogia). Columna del video con ancho propio `xl:w-[340px] shrink-0`; panel `min(820px, 95vw-27rem)`.
+- Video vertical un poco mas ancho: 400px (panel `min(800px, 95vw-31rem)`).
+- Barra de cortes (`barraCortes`) con video vertical se mueve a la columna derecha bajo Portadas; el video queda arriba. Ancho del video `min(400px, (85dvh-10rem)*9/16)` para que entre completo a lo alto sin scroll. Miniatura de portada que aun no genera Drive ya no muestra texto alt roto.
+- Video vertical: boton "Vista redes" arriba a la derecha del video (`DriveVideoPlayer`, prendida por defecto en cada carga; se puede ocultar). Pone encima iconos genericos tipo reels (me gusta, comentar, compartir, guardar), cuenta con logo GO, texto y "Audio original" para revisar zonas seguras. Capa sin clics (los controles del video siguen funcionando). Sin logos de Instagram.
+- Video vertical: boton grande play/pausa al centro; en pausa siempre visible, reproduciendo solo aparece al pasar el mouse. Nombre en vista redes: grupoortiz_mexico.

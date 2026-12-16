@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Clock, Loader2 } from "lucide-react";
+import { Bookmark, Clock, Heart, Loader2, MessageCircle, MoreHorizontal, Music2, Pause, Play, Send, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type MotivoErrorDrive = "sin_acceso" | "no_encontrado" | "desconocido";
@@ -86,6 +86,19 @@ export const DriveVideoPlayer = forwardRef<
   }
 >(function DriveVideoPlayer({ fileId, version, orientacion, onMomentoPausa, onError, onOrientacion, onRatio }, ref) {
   const [cargando, setCargando] = useState(true);
+  // Vista previa "como se vera en redes" (reels): iconos de me gusta/comentar/compartir, cuenta y
+  // texto encima del video para checar que nada importante quede tapado. Siempre arranca
+  // prendida; se puede ocultar, pero al abrir otro video vuelve a salir.
+  const [vistaRedes, setVistaRedes] = useState(true);
+  const alternarVistaRedes = () => setVistaRedes((v) => !v);
+  // Boton grande de play/pausa al centro (se ve al pasar el mouse o en pausa).
+  const [reproduciendo, setReproduciendo] = useState(false);
+  const alternarReproduccion = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused || v.ended) void v.play().catch(() => {});
+    else v.pause();
+  };
   const [bufereando, setBufereando] = useState(false);
   const [ratio, setRatio] = useState<number | null>(null);
   const [intento, setIntento] = useState(0);
@@ -169,7 +182,7 @@ export const DriveVideoPlayer = forwardRef<
   if (esVertical) {
     return (
       <div
-        className={cn(ESCENARIO_BASE, "mx-auto rounded-lg shadow-card ring-1 ring-black/10")}
+        className={cn(ESCENARIO_BASE, "group/player mx-auto rounded-lg shadow-card ring-1 ring-black/10")}
         style={{ aspectRatio: String(ratioCaja) }}
       >
         {(cargando || bufereando) && (
@@ -208,23 +221,55 @@ export const DriveVideoPlayer = forwardRef<
               onRatio?.(r);
             }}
             onTimeUpdate={alActualizarTiempo}
+            onPlay={() => setReproduciendo(true)}
             onPause={(e) => {
+              setReproduciendo(false);
               const v = e.currentTarget;
               if (onMomentoPausa && !v.ended) onMomentoPausa(formatoTiempo(v.currentTime));
             }}
           />
         )}
 
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-2.5 pb-5 pt-2">
+        {vistaRedes && !cargando && <CapaRedes />}
+
+        {!cargando && (
+          <button
+            type="button"
+            onClick={alternarReproduccion}
+            aria-label={reproduciendo ? "Pausar" : "Reproducir"}
+            className={cn(
+              "absolute left-1/2 top-1/2 z-20 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-all duration-200 hover:scale-105 hover:bg-black/60",
+              reproduciendo ? "opacity-0 group-hover/player:opacity-100" : "opacity-100"
+            )}
+          >
+            {reproduciendo ? <Pause className="h-7 w-7 fill-white" /> : <Play className="ml-1 h-7 w-7 fill-white" />}
+          </button>
+        )}
+
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-2.5 pb-5 pt-2">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-dato" />
+          <button
+            type="button"
+            onClick={alternarVistaRedes}
+            className={cn(
+              "pointer-events-auto ml-auto flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold backdrop-blur-sm transition-colors",
+              vistaRedes ? "bg-white text-black" : "bg-black/50 text-white hover:bg-black/70"
+            )}
+            title="Ver con los iconos de redes encima (me gusta, comentar, compartir) para revisar que no tapen nada"
+          >
+            <Smartphone className="h-3 w-3" />
+            {vistaRedes ? "Quitar vista redes" : "Vista redes"}
+          </button>
         </div>
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/70 to-transparent px-2.5 pb-2 pt-5">
-          <Clock className="h-3 w-3 shrink-0 text-white/50" />
-          <span className="truncate text-[10.5px] leading-tight text-white/60">
-            El minuto se sigue solo mientras reproduces.
-          </span>
-        </div>
+        {!vistaRedes && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/70 to-transparent px-2.5 pb-2 pt-5">
+            <Clock className="h-3 w-3 shrink-0 text-white/50" />
+            <span className="truncate text-[10.5px] leading-tight text-white/60">
+              El minuto se sigue solo mientras reproduces.
+            </span>
+          </div>
+        )}
       </div>
     );
   }
@@ -306,3 +351,41 @@ export const DriveVideoPlayer = forwardRef<
     </div>
   );
 });
+
+/** Iconos genericos estilo reels sobre el video (no interactivos, no tapan los controles):
+ * columna derecha de acciones, cuenta + texto + audio abajo. Sirve para checar zonas seguras. */
+function CapaRedes() {
+  const accion = (Icono: typeof Heart, texto: string) => (
+    <div className="flex flex-col items-center gap-0.5">
+      <Icono className="h-[22px] w-[22px] text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" strokeWidth={2} />
+      <span className="text-[10px] font-semibold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">{texto}</span>
+    </div>
+  );
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10">
+      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/60 to-transparent" />
+      <div className="absolute bottom-[13%] right-2.5 flex flex-col items-center gap-3.5">
+        {accion(Heart, "12.4 mil")}
+        {accion(MessageCircle, "318")}
+        {accion(Send, "1,204")}
+        {accion(Bookmark, "")}
+        <MoreHorizontal className="h-5 w-5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
+        <div className="h-6 w-6 rounded-md border-2 border-white bg-[#F26C0F]" />
+      </div>
+      <div className="absolute bottom-[5%] left-3 right-14 space-y-1.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F26C0F] ring-1 ring-white">
+            <img src="/logo-go-blanco.png" alt="" className="h-4 w-4 object-contain" />
+          </div>
+          <span className="text-[12px] font-semibold">grupoortiz_mexico</span>
+          <span className="rounded-md border border-white/80 px-2 py-px text-[10.5px] font-semibold">Seguir</span>
+        </div>
+        <p className="line-clamp-2 text-[11.5px] leading-snug">Así se verá el texto de la publicación sobre el video... más</p>
+        <div className="flex items-center gap-1.5 text-[10.5px]">
+          <Music2 className="h-3 w-3" />
+          <span className="truncate">Audio original</span>
+        </div>
+      </div>
+    </div>
+  );
+}

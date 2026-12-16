@@ -1721,6 +1721,38 @@ export function RevisarEntregableDialog({
   // campo guardado dice explicitamente "horizontal") — mientras carga ya reserva el tamaño grande,
   // y si termina siendo horizontal la caja solo se ENCOGE una vez (nunca crece de golpe).
   const esVideoVertical = ratioReal != null ? ratioReal < 1 : orientacion !== "horizontal";
+  // Video vertical en pantalla ancha: panel derecho en 2 columnas (ver bloqueObservaciones) y el
+  // video con ancho propio, si no el flex lo encogia a una tira.
+  const dividirPanel = layoutLado && !esFoto && modoVisor === "player" && esVideoVertical;
+  // Barra de cortes rapidos. Con panel dividido (video vertical) va en la columna derecha, bajo
+  // las portadas: asi el video queda arriba completo sin tener que bajar.
+  const barraCortes = modoVisor === "player" && fileIdActual && puedeComentar && !yaResuelto && !esPaginaWeb && (
+        // Barra de cortes ARRIBA del video: marcar mientras se ve, sin bajar al formulario de
+        // observaciones. Usa el minuto que el reproductor va llenando solo (pausa = ese cuadro).
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-2 shadow-sm">
+          <span
+            className={cn(
+              "mr-1 flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
+              momento.trim() ? "bg-accent/10 text-text-primary" : "text-muted-foreground"
+            )}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            {momento.trim() ? <>min {momento.trim()}</> : "Pausa el video para marcar"}
+          </span>
+          {OBSERVACIONES_RAPIDAS_VIDEO.map((t) => (
+            <button
+              key={t}
+              type="button"
+              disabled={!momento.trim() || agregarComentario.isPending}
+              onClick={() => onComentar(t)}
+              className="rounded-full border border-border bg-bg-secondary px-2.5 py-1 text-xs font-medium text-text-primary transition-colors hover:border-red-500 hover:bg-red-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-border disabled:hover:bg-bg-secondary disabled:hover:text-text-primary"
+              title={momento.trim() ? `Agregar "${t}" en min ${momento.trim()}` : "Primero reproduce o pausa el video"}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      );
   const bloqueVideo = (
     <div
       className={cn(
@@ -1734,6 +1766,8 @@ export function RevisarEntregableDialog({
         // un minimo de 160px, chiquito de mas. Vertical si sigue derivando de la altura (se estira,
         // nunca tuvo este problema), asi que solo el horizontal necesita su propio ancho generoso.
         layoutLado && esVideoVertical && "w-full lg:w-auto lg:min-w-[160px]",
+        // Ancho que cabe a lo alto del dialogo (9:16), tope 400px: el video entero sin scroll.
+        dividirPanel && "xl:w-[min(400px,calc((85dvh-10rem)*0.5625))] xl:min-w-[260px] xl:shrink-0",
         layoutLado && !esVideoVertical && !esImagenUnica && "w-full lg:w-[70vw] lg:max-w-4xl",
         // `esImagenUnica` (diseño/pagina web) queda fuera: su caja de preview (imagen/PDF) si
         // quiere ocupar toda la altura disponible (lg:h-full sin aspect-ratio fijo) — este fix es
@@ -1782,32 +1816,7 @@ export function RevisarEntregableDialog({
         </div>
       ) : (
         <>
-      {modoVisor === "player" && fileIdActual && puedeComentar && !yaResuelto && !esPaginaWeb && (
-        // Barra de cortes ARRIBA del video: marcar mientras se ve, sin bajar al formulario de
-        // observaciones. Usa el minuto que el reproductor va llenando solo (pausa = ese cuadro).
-        <div className="flex flex-wrap items-center gap-1.5 rounded-md bg-black px-2.5 py-1.5 text-white">
-          <span className="mr-1 flex items-center gap-1 text-[11px] text-white/70">
-            <Clock className="h-3.5 w-3.5" />
-            {momento.trim() ? (
-              <>Marcar en <span className="font-semibold text-accent">min {momento.trim()}</span>:</>
-            ) : (
-              "Reproduce o pausa para tomar el minuto:"
-            )}
-          </span>
-          {OBSERVACIONES_RAPIDAS_VIDEO.map((t) => (
-            <button
-              key={t}
-              type="button"
-              disabled={!momento.trim() || agregarComentario.isPending}
-              onClick={() => onComentar(t)}
-              className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white/10"
-              title={momento.trim() ? `Agregar "${t}" en min ${momento.trim()}` : "Primero reproduce o pausa el video"}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
+      {!dividirPanel && barraCortes}
       {modoVisor === "player" && fileIdActual && (
         <DriveVideoPlayer
           ref={videoPlayerRef}
@@ -2291,8 +2300,9 @@ export function RevisarEntregableDialog({
                   <a href={url} target="_blank" rel="noreferrer" title="Ver en grande">
                     <img
                       src={`/api/drive-thumbnail?id=${encodeURIComponent(fileId)}&size=640`}
-                      alt={`Portada ${i + 1}`}
+                      alt=""
                       loading="lazy"
+                      onError={(ev) => (ev.currentTarget.style.visibility = "hidden")}
                       className="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                     />
                   </a>
@@ -2512,9 +2522,16 @@ export function RevisarEntregableDialog({
         // natural, `lg:self-start`) y tiene su propio tope/scroll en vh — asi queda fija en su
         // lugar mientras la galeria (bloqueGaleriaFotos) se desplaza por su cuenta, en vez de
         // arrastrarse junto con las fotos como un solo bloque.
-        esFoto && layoutLado && "lg:self-start lg:max-h-[calc(85dvh-11rem)] lg:overflow-y-auto lg:pr-1 sin-barra"
+        esFoto && layoutLado && "lg:self-start lg:max-h-[calc(85dvh-11rem)] lg:overflow-y-auto lg:pr-1 sin-barra",
+        // Video VERTICAL: sobra ancho a la derecha. En pantalla ancha el panel se parte en dos
+        // columnas (preparacion | revision) para no tener que bajar tanto.
+        // Ancho FIJO (no flex-1): el dialogo es w-fit y con flex-1 las dos columnas se
+        // aplastaban a lo minimo (texto de una palabra por renglon).
+        dividirPanel &&
+          "xl:flex xl:w-[min(800px,calc(95vw-31rem))] xl:max-w-none xl:flex-none xl:items-start xl:gap-5 xl:space-y-0"
       )}
     >
+      <div className={cn("space-y-4 empty:hidden", dividirPanel && "xl:min-w-0 xl:flex-1")}>
       {/* Como debe quedar este entregable (estilo/encuadre/referencias) — lo primero que ve el
           responsable al abrir el entregable. Solo superadmin/lider la escriben; se oculta para
           todos los demas si esta vacia (nada que mostrar). */}
@@ -3040,6 +3057,8 @@ export function RevisarEntregableDialog({
           )}
         </div>
       )}
+      </div>
+      <div className={cn("space-y-4 empty:hidden", dividirPanel && "xl:min-w-0 xl:flex-1")}>
       {yaResuelto && (
         <div className="space-y-2">
           <Label>Estado</Label>
@@ -3136,6 +3155,7 @@ export function RevisarEntregableDialog({
           agregar uno NUEVO — no tiene sentido seguir corrigiendo algo que ya se aprobo/entrego. */}
       {/* Portadas arriba de Observaciones: Community las ve y descarga sin bajar todo el panel. */}
       {bloquePortadas}
+      {dividirPanel && barraCortes}
       <div className="space-y-2">
         <Label>Observaciones</Label>
         <div
@@ -3348,6 +3368,7 @@ export function RevisarEntregableDialog({
       {bloqueSubirVideo}
       {bloqueEnviarPaginaWeb}
       {bloqueArchivosDiseno}
+      </div>
     </div>
   );
 
