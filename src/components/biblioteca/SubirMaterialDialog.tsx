@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -10,6 +10,7 @@ import { enParalelo, esCancelada, subirArchivoCentralizado } from "@/services/dr
 import {
   carpetaAqui,
   carpetaDestino,
+  productosDe,
   tipoSugerido,
   type InfoBiblioteca,
   type RutaBiblioteca,
@@ -49,6 +50,7 @@ interface Ubicacion {
   tipo?: string;
   estado?: string;
   tema?: string;
+  producto?: string;
   /** "YYYY-MM" si la carpeta abierta ya es un mes. */
   mes?: string;
   fuera: boolean;
@@ -80,6 +82,11 @@ function interpretarRuta(ruta: RutaBiblioteca, info: InfoBiblioteca): Ubicacion 
     if (tema) {
       u.tema = tema.clave;
       i++;
+      // Producto/<nombre del producto>/...
+      if (tema.clave === "producto" && i < resto.length && !/^\d{4}$/.test(resto[i])) {
+        u.producto = resto[i];
+        i++;
+      }
     }
   }
   if (i < resto.length) {
@@ -121,9 +128,12 @@ export function SubirMaterialDialog({
   const [division, setDivision] = useState("");
   /** "aqui" = directo a la carpeta abierta; "estructura" = division/tipo/.../año/mes. */
   const [destinoModo, setDestinoModo] = useState<"aqui" | "estructura">("estructura");
+  /** true = va a Catálogo/<division>/<producto> (fotos para catalogo, sin tipo ni fecha). */
+  const [paraCatalogo, setParaCatalogo] = useState(false);
   const [tipo, setTipo] = useState("");
   const [estado, setEstado] = useState("");
   const [tema, setTema] = useState("ninguno");
+  const [producto, setProducto] = useState("");
   /** "archivo" = cada archivo va a su propio año/mes; "manual" = todos al mes elegido. */
   const [modoFecha, setModoFecha] = useState<"archivo" | "manual">("archivo");
   const [mesManual, setMesManual] = useState(mesActual());
@@ -134,10 +144,12 @@ export function SubirMaterialDialog({
     if (open) {
       setArchivos([]);
       setDestinoModo(ubicacion?.fuera ? "aqui" : "estructura");
+      setParaCatalogo(false);
       setDivision(ubicacion?.division ?? "");
       setTipo(ubicacion?.tipo ?? "");
       setEstado(ubicacion?.estado ?? "");
       setTema(ubicacion?.tema ?? "ninguno");
+      setProducto(ubicacion?.producto ?? "");
       setModoFecha(ubicacion?.mes ? "manual" : "archivo");
       setMesManual(ubicacion?.mes ?? mesActual());
       setError(null);
@@ -156,6 +168,14 @@ export function SubirMaterialDialog({
     }
   };
 
+  const pideProducto =
+    open && !(destinoModo === "aqui" && Boolean(rutaActual?.length)) && (paraCatalogo || tema === "producto") && Boolean(division);
+  const productos = useQuery({
+    queryKey: ["biblioteca", "productos", division],
+    queryFn: () => productosDe(division),
+    enabled: pideProducto,
+    staleTime: 5 * 60 * 1000,
+  });
   const tipoActual = info.tipos.find((t) => t.clave === tipo);
   const pideEstado = Boolean(tipoActual?.estados);
   const mesDe = (f: File) => (modoFecha === "manual" ? mesManual : mesDeArchivo(f));
@@ -164,6 +184,7 @@ export function SubirMaterialDialog({
   const listo =
     archivos.length > 0 &&
     (aqui ||
+      (paraCatalogo && Boolean(division)) ||
       (Boolean(division) &&
     Boolean(tipo) &&
     (!pideEstado || Boolean(estado)) &&
@@ -179,6 +200,8 @@ export function SubirMaterialDialog({
     let carpetaAbierta: string | null = null;
     try {
       if (aqui) carpetaAbierta = await carpetaAqui(rutaActual![rutaActual!.length - 1].id);
+      else if (paraCatalogo)
+        carpetaAbierta = await carpetaDestino({ division, catalogo: true, producto: producto.trim() || undefined });
       else for (const ym of new Set(archivos.map(mesDe))) {
         const [anio, mes] = ym.split("-").map(Number);
         destinos.set(
@@ -186,7 +209,13 @@ export function SubirMaterialDialog({
           await carpetaDestino({
             division,
             tipo,
-            ...(pideEstado ? { estado, tema: tema === "ninguno" ? undefined : tema } : {}),
+            ...(pideEstado
+              ? {
+                  estado,
+                  tema: tema === "ninguno" ? undefined : tema,
+                  producto: tema === "producto" && producto.trim() ? producto.trim() : undefined,
+                }
+              : {}),
             anio,
             mes,
           })
@@ -294,6 +323,25 @@ export function SubirMaterialDialog({
           )}
           {!aqui && (
           <>
+          {/* Catálogo: una sola carpeta con las fotos de producto de todas las divisiones. */}
+          <div className="flex gap-1 rounded-md border border-border p-0.5">
+            {([
+              [false, "Biblioteca (tipo / año / mes)"],
+              [true, "Catálogo (división / producto)"],
+            ] as const).map(([valor, texto]) => (
+              <button
+                key={texto}
+                type="button"
+                onClick={() => setParaCatalogo(valor)}
+                className={
+                  "flex-1 rounded px-2.5 py-1.5 text-xs font-medium transition-colors " +
+                  (paraCatalogo === valor ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-bg-secondary")
+                }
+              >
+                {texto}
+              </button>
+            ))}
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label>Carpeta</Label>
@@ -310,7 +358,7 @@ export function SubirMaterialDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            {!paraCatalogo && <div className="space-y-1.5">
               <Label>Tipo</Label>
               <Select
                 value={tipo}
@@ -330,10 +378,10 @@ export function SubirMaterialDialog({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </div>}
           </div>
 
-          {pideEstado && tipoActual?.estados && (
+          {!paraCatalogo && pideEstado && tipoActual?.estados && (
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Estado</Label>
@@ -369,7 +417,48 @@ export function SubirMaterialDialog({
             </div>
           )}
 
-          <div className="space-y-1.5">
+          {(paraCatalogo || pideEstado) && pideProducto && (
+            <div className="space-y-1.5 rounded-md border border-border bg-bg-secondary/40 p-3">
+              <Label htmlFor="producto-biblioteca">
+                {paraCatalogo ? "Producto (Catálogo / división / producto)" : "Producto (crea su carpeta)"}
+              </Label>
+              <Input
+                id="producto-biblioteca"
+                value={producto}
+                onChange={(e) => setProducto(e.target.value)}
+                placeholder="Ej. ARPILLA 50X80, RAFIA NEGRA, STRETCH 18 MICRAS"
+                maxLength={60}
+              />
+              {(productos.data?.length ?? 0) > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {productos.data!.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setProducto(p)}
+                      className={
+                        "rounded-full border px-2.5 py-0.5 text-xs transition-colors " +
+                        (producto.trim().toUpperCase() === p
+                          ? "border-accent bg-accent/15 font-medium text-text-primary"
+                          : "border-border text-muted-foreground hover:bg-bg-secondary hover:text-text-primary")
+                      }
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="text-[11px] text-muted-foreground">
+                {productos.isLoading
+                  ? "Buscando productos ya creados..."
+                  : paraCatalogo
+                    ? "Elige uno existente o escribe uno nuevo. Vacío = queda en la carpeta de la división."
+                    : "Elige uno existente o escribe uno nuevo. Vacío = queda en Producto sin subcarpeta."}
+              </p>
+            </div>
+          )}
+
+          {!paraCatalogo && <div className="space-y-1.5">
             <Label>Fecha del material (año / mes)</Label>
             <div className="flex flex-wrap items-center gap-2">
               <Select value={modoFecha} onValueChange={(v) => setModoFecha(v as "archivo" | "manual")}>
@@ -395,7 +484,7 @@ export function SubirMaterialDialog({
             <p className="text-xs text-muted-foreground">
               Se guarda en .../año/mes. Si la fecha de un archivo sale mal (ej. se copió de otro lado), usa “Elegir mes”.
             </p>
-          </div>
+          </div>}
           </>
           )}
 
@@ -428,7 +517,7 @@ export function SubirMaterialDialog({
               {archivos.map((f, i) => (
                 <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                  {!aqui && <span className="shrink-0 text-muted-foreground">{etiquetaMes(mesDe(f))}</span>}
+                  {!aqui && !paraCatalogo && <span className="shrink-0 text-muted-foreground">{etiquetaMes(mesDe(f))}</span>}
                   <span className="shrink-0 text-muted-foreground">{formatoTamano(f.size)}</span>
                   <button
                     type="button"

@@ -34,6 +34,29 @@ const COLUMNAS_JSON: Record<string, string> = {
   revisoresIds: "revisores_ids",
 };
 
+/** `destino_catalogo` = {division, producto?}: las fotos de este entregable van a
+ * Catálogo/<division>/<producto> de la Biblioteca. Se limpia aqui (no se confia en el cliente). */
+function limpiarDestinoCatalogo(valor: unknown): string | null {
+  if (!valor || typeof valor !== "object") return null;
+  const v = valor as { division?: unknown; producto?: unknown };
+  if (typeof v.division !== "string" || !/^[\w-]{10,100}$/.test(v.division)) return null;
+  const producto =
+    typeof v.producto === "string"
+      ? v.producto.replace(/[\u0000-\u001f\u007f/\\]/g, " ").replace(/\s+/g, " ").trim().toUpperCase().slice(0, 60).trim()
+      : "";
+  return JSON.stringify({ division: v.division, ...(producto ? { producto } : {}) });
+}
+
+function parseDestinoCatalogo(valor: unknown): { division: string; producto?: string } | undefined {
+  if (typeof valor !== "string" || !valor) return undefined;
+  try {
+    const p = JSON.parse(valor);
+    return p && typeof p.division === "string" ? p : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** `guion_pdf` guarda UN objeto ({id,nombre,url,fileId}), no un string suelto. */
 function parseGuionPdf(valor: unknown): { id: string; nombre: string; url: string; fileId?: string } | undefined {
   if (typeof valor !== "string" || !valor) return undefined;
@@ -138,6 +161,7 @@ function filaAEntregable(f: Record<string, unknown>) {
     dialogoTexto: f.dialogo_texto ? String(f.dialogo_texto) : undefined,
     materialesApoyo: parseMaterialesApoyo(f.materiales_apoyo),
     guionPdf: parseGuionPdf(f.guion_pdf),
+    destinoCatalogo: parseDestinoCatalogo(f.destino_catalogo),
     urlPaginaWeb: f.url_pagina_web ? String(f.url_pagina_web) : undefined,
     archivosDiseno: parseArchivosDiseno(f.archivos_diseno),
     checklist: parseChecklist(f.checklist),
@@ -217,6 +241,8 @@ function puedeActualizar(
   // sinGuion/indicaciones las define quien asigna el trabajo — igual que prioridad, ni el
   // responsable ni community las tocan.
   if ("sinGuion" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
+  // A donde van las fotos (Catálogo/division/producto) lo decide quien asigna.
+  if ("destinoCatalogo" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
   if ("indicaciones" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
   // Quien revisa lo decide superadmin/lider — community no puede agregarse ni quitarse.
   if ("revisoresIds" in cambios && !esSuperadmin(usuario) && !esLiderAudiovisual(usuario)) return false;
@@ -465,8 +491,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await db().execute({
         sql: `INSERT INTO entregables (id, proyecto_id, marca_id, nombre, prioridad, tipo, formato, orientacion_video, resolucion,
                 duracion, responsable_id, fecha_compromiso, version, estado, url_final, guion_id, aprobador_id,
-                creado_en, fecha_aprobado, fecha_entregado, url_pagina_web, revisores_ids)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'v1', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                creado_en, fecha_aprobado, fecha_entregado, url_pagina_web, revisores_ids, destino_catalogo)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'v1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           nuevoEntregableId, data.proyectoId ?? null, data.marcaId ?? null, data.nombre, data.prioridad ?? "media",
           data.tipo, data.formato ?? null,
@@ -478,6 +504,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           Array.isArray(data.revisoresIds) && data.revisoresIds.length > 0
             ? JSON.stringify([...new Set((data.revisoresIds as unknown[]).filter((x): x is string => typeof x === "string"))].slice(0, 20))
             : null,
+          limpiarDestinoCatalogo(data.destinoCatalogo),
         ] as any[],
       });
       const fila = await db().execute({ sql: "SELECT * FROM entregables WHERE id = ?", args: [nuevoEntregableId] });
@@ -532,6 +559,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           // Unico objeto JSON (no arreglo) entre las columnas JSON — valor falsy quita el PDF.
           campos.push("guion_pdf = ?");
           args.push(valor ? JSON.stringify(valor) : null);
+        } else if (campo === "destinoCatalogo") {
+          campos.push("destino_catalogo = ?");
+          args.push(limpiarDestinoCatalogo(valor));
         } else if (campo === "ultimaActividad") {
           campos.push("ultima_actividad = ?");
           args.push(valor ? JSON.stringify(valor) : null);

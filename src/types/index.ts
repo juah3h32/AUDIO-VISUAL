@@ -269,6 +269,9 @@ export interface Entregable {
   /** Portadas (miniatura/thumbnail) del video para redes — imagenes aparte que sube superadmin o
    * quien edita, y Community descarga al publicar. No cambian estado ni el video. */
   portadas?: string[];
+  /** Fotos de producto para catalogo: se guardan en Biblioteca/Catálogo/<division>/<producto>
+   * (division = id de su carpeta en la Biblioteca). Sin esto, van a AV Control/<proyecto>. */
+  destinoCatalogo?: { division: string; producto?: string };
   /** Guion (dialogo/subtitulos) ya APROBADO del que sale este video — para poder copiar texto
    * del guion directo desde el dialogo de revision, sin tener que ir a buscarlo a la pestaña de
    * Guiones. Solo tiene sentido en video (no en fotografia/diseño, que no llevan dialogo). */

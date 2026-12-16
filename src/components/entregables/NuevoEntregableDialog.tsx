@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useForm, Controller, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Layers, Minus, Plus, Star, Video } from "lucide-react";
+import { Plus, Star } from "lucide-react";
 import { useProyectos } from "@/hooks/useProyectos";
 import { useEntregables, useUsuarios } from "@/hooks/useCatalogos";
 import { useColaboradoresDelEquipo } from "@/hooks/useColaboradoresDelEquipo";
@@ -25,9 +26,9 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
-import { cn } from "@/lib/utils";
 import { SelectorRevisores } from "@/components/proyectos/SelectorRevisores";
 import type { CategoriaContenido, Prioridad } from "@/types";
+import { obtenerInfoBiblioteca, productosDe } from "@/services/bibliotecaService";
 
 /** Sentinel del Select — Radix no acepta value="" en un SelectItem. Se convierte a
  * `undefined` (sin proyecto/requisicion) justo antes de crear el entregable. */
@@ -36,8 +37,7 @@ const SIN_GUION = "sin-guion";
 
 const schema = z
   .object({
-    // El nombre se valida a mano en `onSubmit` (ver mas abajo): en modo capsula no existe un solo
-    // campo "nombre" (es un nombre base + numero por video), asi que aqui queda sin requerir.
+    // El nombre se valida a mano en `onSubmit` (ver mas abajo).
     proyectoId: z.string().min(1, "Elige un proyecto o “Sin proyecto”"),
     responsableId: z.string().min(1, "Elige a quién se asigna"),
     tipo: z.custom<CategoriaContenido>((v) => typeof v === "string" && v.length > 0, "Elige el tipo de trabajo"),
@@ -58,16 +58,12 @@ type FormValues = z.infer<typeof schema>;
 export function NuevoEntregableDialog() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // "uno" = flujo de siempre (un campo Nombre). "capsula" = varios videos de un jalon que
-  // comparten proyecto/responsable/tipo/fecha/prioridad — solo cambia el nombre de cada uno
-  // (base + numero automatico). Crea las tarjetas vacias nada mas; el video de cada una se sube
-  // despues, individual, igual que siempre desde su propia tarjeta.
-  const [modo, setModo] = useState<"uno" | "capsula">("uno");
   const [nombre, setNombre] = useState("");
-  const [nombreBase, setNombreBase] = useState("");
-  const [cantidadCapsula, setCantidadCapsula] = useState(3);
   const [errorNombre, setErrorNombre] = useState<string | null>(null);
   const [revisoresIds, setRevisoresIds] = useState<string[]>([]);
+  // Fotografia de producto: las fotos van directo a Biblioteca/Catálogo/<division>/<producto>.
+  const [catDivision, setCatDivision] = useState("");
+  const [catProducto, setCatProducto] = useState("");
   const { data: proyectos = [] } = useProyectos();
   const { data: usuarios = [] } = useUsuarios();
   const crear = useCrearEntregable();
@@ -116,21 +112,25 @@ export function NuevoEntregableDialog() {
       .sort((a, b) => Number(b.fuertes.length > 0) - Number(a.fuertes.length > 0) || a.carga - b.carga);
   }, [usuarios, equipo, entregables, tipo]);
 
+  const esProducto = tipo === "fotografia_producto";
+  const infoBiblioteca = useQuery({
+    queryKey: ["biblioteca", "info"],
+    queryFn: obtenerInfoBiblioteca,
+    enabled: open && esProducto,
+    staleTime: 10 * 60 * 1000,
+  });
+  const productosCat = useQuery({
+    queryKey: ["biblioteca", "productos", catDivision],
+    queryFn: () => productosDe(catDivision),
+    enabled: open && esProducto && Boolean(catDivision),
+    staleTime: 5 * 60 * 1000,
+  });
+
   const onSubmit = async (values: FormValues) => {
     setError(null);
     setErrorNombre(null);
 
-    // Nombre(s): en "uno" es el campo de siempre; en "capsula" se generan a partir del nombre
-    // base + numero (ej. "Capsula Semana 46" -> "Capsula Semana 46 - 1", "- 2", "- 3"...).
-    const nombres =
-      modo === "uno"
-        ? [nombre.trim()]
-        : Array.from({ length: cantidadCapsula }, (_, i) => `${nombreBase.trim()} - ${i + 1}`);
-    if (modo === "uno" && nombre.trim().length < 3) {
-      setErrorNombre("Escribe al menos 3 caracteres");
-      return;
-    }
-    if (modo === "capsula" && nombreBase.trim().length < 3) {
+    if (nombre.trim().length < 3) {
       setErrorNombre("Escribe al menos 3 caracteres");
       return;
     }
@@ -144,31 +144,21 @@ export function NuevoEntregableDialog() {
       ...(values.guionId && values.guionId !== SIN_GUION ? { guionId: values.guionId } : {}),
       ...(values.tipo === "pagina_web" && values.urlPaginaWeb ? { urlPaginaWeb: values.urlPaginaWeb.trim() } : {}),
       ...(revisoresIds.length > 0 ? { revisoresIds } : {}),
+      ...(values.tipo === "fotografia_producto" && catDivision
+        ? { destinoCatalogo: { division: catDivision, ...(catProducto.trim() ? { producto: catProducto.trim() } : {}) } }
+        : {}),
     };
 
-    let creados = 0;
     try {
-      // Secuencial, no Promise.all — si una falla a medias de la capsula, se sabe exactamente
-      // cuantas SI quedaron creadas (el mensaje de error de abajo lo dice) en vez de quedar en
-      // un estado ambiguo por llamadas en paralelo.
-      for (const n of nombres) {
-        await crear.mutateAsync({ nombre: n, ...compartido });
-        creados++;
-      }
+      await crear.mutateAsync({ nombre: nombre.trim(), ...compartido });
       reset({ proyectoId: SIN_PROYECTO, guionId: SIN_GUION, prioridad: "media" });
       setNombre("");
       setRevisoresIds([]);
-      setNombreBase("");
-      setCantidadCapsula(3);
-      setModo("uno");
+      setCatDivision("");
+      setCatProducto("");
       setOpen(false);
     } catch (e) {
-      const motivo = e instanceof Error ? e.message : "error desconocido";
-      setError(
-        nombres.length > 1
-          ? `Se crearon ${creados} de ${nombres.length} videos de la capsula; se detuvo por: ${motivo}`
-          : motivo
-      );
+      setError(e instanceof Error ? e.message : "error desconocido");
     }
   };
 
@@ -186,85 +176,97 @@ export function NuevoEntregableDialog() {
         </DialogHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          {/* "Uno" = flujo de siempre. "Capsula" = varios videos de un jalon (ej. 3 entrevistas
-              de la misma semana) que comparten todo lo demas del formulario — solo cambia el
-              nombre, generado automatico a partir de una base. Crea solo las tarjetas; el video
-              de cada una se sube despues, individual, igual que siempre. */}
-          <div className="flex gap-1 rounded-md border border-border p-0.5">
-            <button
-              type="button"
-              onClick={() => setModo("uno")}
-              className={cn(
-                "flex flex-1 items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors",
-                modo === "uno" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-bg-secondary"
+          {/* Lo primero: que tipo de trabajo es (de eso depende el responsable sugerido). */}
+          <div className="space-y-1.5">
+            <Label>Tipo de trabajo *</Label>
+            <Controller
+              control={control}
+              name="tipo"
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecciona el tipo" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(CATEGORIA_CONTENIDO_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
-            >
-              <Video className="h-3.5 w-3.5" /> Uno
-            </button>
-            <button
-              type="button"
-              onClick={() => setModo("capsula")}
-              className={cn(
-                "flex flex-1 items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors",
-                modo === "capsula" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-bg-secondary"
-              )}
-            >
-              <Layers className="h-3.5 w-3.5" /> Capsula (varios videos)
-            </button>
+            />
+            {errors.tipo && <p className="text-xs text-destructive">{errors.tipo.message}</p>}
           </div>
 
-          {modo === "uno" ? (
-            <div className="space-y-1.5">
-              <Label htmlFor="nombre">Nombre del entregable *</Label>
-              <Input
-                id="nombre"
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
-                placeholder="Ej. Video institucional planta - corte 1"
-              />
-              {errorNombre && <p className="text-xs text-destructive">{errorNombre}</p>}
-            </div>
-          ) : (
-            <div className="space-y-1.5 rounded-md border border-dashed border-border p-3">
-              <Label htmlFor="nombreBase">Nombre base de la capsula *</Label>
-              <Input
-                id="nombreBase"
-                value={nombreBase}
-                onChange={(e) => setNombreBase(e.target.value)}
-                placeholder="Ej. Testimonios Semana 46"
-              />
-              <div className="flex items-center gap-2 pt-1">
-                <Label className="shrink-0">Cuantos videos</Label>
-                <button
-                  type="button"
-                  onClick={() => setCantidadCapsula((n) => Math.max(2, n - 1))}
-                  className="flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-bg-secondary"
-                  aria-label="Quitar uno"
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                </button>
-                <span className="w-6 text-center text-sm font-semibold">{cantidadCapsula}</span>
-                <button
-                  type="button"
-                  onClick={() => setCantidadCapsula((n) => Math.min(20, n + 1))}
-                  className="flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-bg-secondary"
-                  aria-label="Agregar uno"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
+          {esProducto && (
+            <div className="space-y-2 rounded-md border border-border bg-bg-secondary/40 p-3">
+              <Label>Guardar fotos en Catálogo (opcional)</Label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Select value={catDivision || "ninguna"} onValueChange={(v) => setCatDivision(v === "ninguna" ? "" : v)}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="División" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ninguna">No, carpeta del proyecto</SelectItem>
+                    {(infoBiblioteca.data?.divisiones ?? []).map((d) => (
+                      <SelectItem key={d.carpetaId} value={d.carpetaId}>
+                        {d.numero ? `${d.numero} · ${d.nombre}` : d.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input
+                  value={catProducto}
+                  onChange={(e) => setCatProducto(e.target.value)}
+                  placeholder="Producto (ej. ARPILLA 50X80)"
+                  maxLength={60}
+                  disabled={!catDivision}
+                />
               </div>
-              {errorNombre && <p className="text-xs text-destructive">{errorNombre}</p>}
-              {nombreBase.trim() && (
-                <p className="text-[11px] text-muted-foreground">
-                  Se crean: {Array.from({ length: cantidadCapsula }, (_, i) => `"${nombreBase.trim()} - ${i + 1}"`).join(", ")}
-                </p>
+              {catDivision && (productosCat.data?.length ?? 0) > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {productosCat.data!.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setCatProducto(p)}
+                      className={
+                        "rounded-full border px-2.5 py-0.5 text-xs transition-colors " +
+                        (catProducto.trim().toUpperCase() === p
+                          ? "border-accent bg-accent/15 font-medium text-text-primary"
+                          : "border-border text-muted-foreground hover:bg-bg-secondary hover:text-text-primary")
+                      }
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
               )}
               <p className="text-[11px] text-muted-foreground">
-                Mismo proyecto, responsable, tipo, fecha y prioridad para los {cantidadCapsula}. El video de cada uno se
-                sube despues, individual, desde su propia tarjeta.
+                {catDivision
+                  ? `Las fotos se guardan en Catálogo / ${
+                      infoBiblioteca.data?.divisiones.find((d) => d.carpetaId === catDivision)?.nombre ?? "división"
+                    }${catProducto.trim() ? ` / ${catProducto.trim().toUpperCase()}` : ""}.`
+                  : infoBiblioteca.isError
+                    ? "No se pudieron cargar las divisiones de la Biblioteca."
+                    : "Sin elegir: las fotos van a la carpeta del proyecto, como siempre."}
               </p>
             </div>
           )}
+
+
+          <div className="space-y-1.5">
+            <Label htmlFor="nombre">Nombre del entregable *</Label>
+            <Input
+              id="nombre"
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              placeholder="Ej. Video institucional planta - corte 1"
+            />
+            {errorNombre && <p className="text-xs text-destructive">{errorNombre}</p>}
+          </div>
 
           <div className="space-y-1.5">
             <Label>Proyecto (opcional)</Label>
@@ -304,9 +306,8 @@ export function NuevoEntregableDialog() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {/* order-2: el Tipo va primero — de el depende el orden sugerido de responsables. */}
-            <div className="order-2 space-y-1.5">
+          <div className="grid grid-cols-1 gap-3">
+            <div className="space-y-1.5">
               <Label>Responsable *</Label>
               <Controller
                 control={control}
@@ -337,28 +338,6 @@ export function NuevoEntregableDialog() {
               />
               {errors.responsableId && <p className="text-xs text-destructive">{errors.responsableId.message}</p>}
               {!tipo && <p className="text-[11px] text-muted-foreground">Elige primero el tipo de trabajo: marcamos con ★ a quien tiene esa especialidad.</p>}
-            </div>
-            <div className="space-y-1.5">
-              <Label>Tipo de trabajo *</Label>
-              <Controller
-                control={control}
-                name="tipo"
-                render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecciona el tipo" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.entries(CATEGORIA_CONTENIDO_LABELS).map(([value, label]) => (
-                        <SelectItem key={value} value={value}>
-                          {label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-              {errors.tipo && <p className="text-xs text-destructive">{errors.tipo.message}</p>}
             </div>
           </div>
 
@@ -439,11 +418,7 @@ export function NuevoEntregableDialog() {
               Cancelar
             </Button>
             <Button type="submit" disabled={crear.isPending}>
-              {crear.isPending
-                ? "Creando..."
-                : modo === "capsula"
-                  ? `Crear ${cantidadCapsula} videos`
-                  : "Crear y asignar"}
+              {crear.isPending ? "Creando..." : "Crear y asignar"}
             </Button>
           </DialogFooter>
         </form>

@@ -101,7 +101,7 @@ export function OrdenarDialog({
       try {
         const { resultados } = await moverOrden(
           lote[0].division,
-          lote.map(({ id, tipo, estado, tema, anio, mes }) => ({ id, tipo, estado, tema, anio, mes }))
+          lote.map(({ id, tipo, estado, tema, producto, anio, mes }) => ({ id, tipo, estado, tema, producto, anio, mes }))
         );
         for (const r of resultados) {
           if (!r.ok) errores.push(`${lote.find((x) => x.id === r.id)?.nombre ?? r.id}: ${r.error}`);

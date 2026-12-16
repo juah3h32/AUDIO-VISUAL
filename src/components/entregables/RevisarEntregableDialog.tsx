@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { BotonDescargar } from "@/components/BotonDescargar";
+import { carpetaDestino } from "@/services/bibliotecaService";
 import { ZonaArrastre, eventoDeArchivos } from "@/components/ZonaArrastre";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
@@ -881,6 +882,16 @@ export function RevisarEntregableDialog({
       // (100 fotos = cientos de llamadas en fila). Ahora la primera resuelve la carpeta (si no se
       // conocia) y las demas suben de FOTOS_EN_PARALELO a la vez directo a esa carpeta.
       let carpetaId = carpetaIdConocida ?? undefined;
+      // Fotografia de producto con destino de Catálogo: todas a Catálogo/<division>/<producto>
+      // (la carpeta se resuelve UNA vez aqui; despues queda en carpetaFotosUrl).
+      if (!carpetaId && entregable.destinoCatalogo) {
+        carpetaId = await carpetaDestino({
+          division: entregable.destinoCatalogo.division,
+          catalogo: true,
+          producto: entregable.destinoCatalogo.producto,
+        });
+        carpetaUrl = `https://drive.google.com/drive/folders/${carpetaId}`;
+      }
       const pcts = new Array<number>(archivos.length).fill(0);
       let terminadas = 0;
       const reportar = () => {
@@ -2159,6 +2170,12 @@ export function RevisarEntregableDialog({
   const bloqueSubirMaterial = puedeEditarMaterial && puedeSubirVideos(usuario) && esFoto && (
     <div className="space-y-2 rounded-md border border-border p-3">
       <Label>Subir fotografias</Label>
+      {entregable.destinoCatalogo && (
+        <p className="text-[11px] text-muted-foreground">
+          Se guardan en Biblioteca / Catálogo
+          {entregable.destinoCatalogo.producto ? ` / ${entregable.destinoCatalogo.producto}` : ""} (por división).
+        </p>
+      )}
       <input
         ref={inputFotosRef}
         type="file"

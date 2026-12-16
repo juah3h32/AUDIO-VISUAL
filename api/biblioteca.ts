@@ -96,6 +96,11 @@ function raizId(): string {
 }
 
 const CARPETA_PROYECTOS = "AV Control";
+/** Fotos para catalogo de TODAS las divisiones en un solo lugar: Catálogo/<DIVISION>/<PRODUCTO>.
+ * Sin año/mes: el catalogo se arma por producto, no por fecha. */
+const CARPETA_CATALOGO = "Catálogo";
+/** Carpetas de primer nivel que NO son divisiones. */
+const esCarpetaEspecial = (nombre: string) => nombre === CARPETA_PROYECTOS || nombre === CARPETA_CATALOGO;
 
 /** Busca de una vez las subcarpetas `nombres` bajo `parentId` y crea (en paralelo) las que falten.
  * Una sola consulta de lista en vez de una busqueda por nombre: crear el arbol de una division
@@ -309,8 +314,34 @@ interface Destino {
   tipo?: string;
   estado?: string;
   tema?: string;
+  /** Solo con tema "producto": subcarpeta del producto (ej. ARPILLA 50X80). */
+  producto?: string;
   anio?: number;
   mes?: number;
+}
+
+/** Nombre de producto seguro para carpeta: sin / \ ni control, espacios colapsados, MAYUSCULAS,
+ * max 60. Vacio -> undefined. */
+function limpiarProducto(valor: unknown): string | undefined {
+  if (typeof valor !== "string") return undefined;
+  const limpio = valor
+    .replace(/[\u0000-\u001f\u007f/\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase()
+    .slice(0, 60)
+    .trim();
+  return limpio || undefined;
+}
+
+const ES_ANIO = /^\d{4}$/;
+const ES_MES = /^(\d{2}) (\S+)$/;
+
+/** Ruta con Producto/<nombre>: devuelve <nombre> (si no es año ni mes). */
+function productoEnRuta(ruta: string[]): string | undefined {
+  const i = ruta.indexOf(TEMAS.find((t) => t.clave === "producto")!.nombre);
+  const sig = i >= 0 ? ruta[i + 1] : undefined;
+  return sig && !ES_ANIO.test(sig) && !ES_MES.test(sig) ? sig : undefined;
 }
 
 /** Nombres de carpeta desde la division hasta el destino, validando cada pieza. */
@@ -326,6 +357,8 @@ function nombresDestino(d: Destino): string[] {
       const tema = TEMAS.find((t) => t.clave === d.tema);
       if (!tema) throw new ErrorAuth(400, "Tema no valido.");
       nombres.push(tema.nombre);
+      const producto = tema.clave === "producto" ? limpiarProducto(d.producto) : undefined;
+      if (producto) nombres.push(producto);
     }
   }
   if (d.anio !== undefined || d.mes !== undefined) {
@@ -442,7 +475,12 @@ function yaEstaEnSuLugar(ruta: string[], tipoArchivo: string | undefined): boole
   if (tipo.estados) {
     if (!tipo.estados.some((e) => e.nombre === ruta[i])) return false;
     i++;
-    if (TEMAS.some((t) => t.nombre === ruta[i])) i++;
+    if (TEMAS.some((t) => t.nombre === ruta[i])) {
+      const esProducto = ruta[i] === TEMAS.find((t) => t.clave === "producto")!.nombre;
+      i++;
+      // Producto/<nombre del producto>/AAAA/MM MES tambien es lugar final.
+      if (esProducto && ruta[i] !== undefined && !ES_ANIO.test(ruta[i])) i++;
+    }
   }
   const mes = ruta[i + 1]?.match(/^(\d{2}) (\S+)$/);
   return (
@@ -509,7 +547,9 @@ async function planOrden(
           truncado = true;
           break;
         }
-        const clase = clasificar(f, rutaPadre);
+        // Lo que ya estaba dentro de Producto/<nombre> conserva su producto al ordenarse.
+        const producto = productoEnRuta(rutaPadre);
+        const clase = { ...clasificar(f, rutaPadre), ...(producto ? { tema: "producto", producto } : {}) };
         if (yaEstaEnSuLugar(rutaPadre, clase.tipo)) continue;
         const destino = { ...clase, ...fechaDe(f) };
         items.push({
@@ -551,8 +591,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const todas = await carpetasRaiz(token);
         // "AV Control" la crea la primera subida de un entregable; aqui solo se muestra si existe.
         const proyectos = todas.find((c) => c.nombre === CARPETA_PROYECTOS);
+        const catalogo = todas.find((c) => c.nombre === CARPETA_CATALOGO);
         res.status(200).json({
           proyectosId: proyectos?.id ?? null,
+          catalogoId: catalogo?.id ?? null,
           raizId: raiz,
           raizUrl: `https://drive.google.com/drive/folders/${raiz}`,
           puedeSubir: ROLES_SUBEN.has(usuario.rol),
@@ -560,7 +602,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           tipos: TIPOS,
           temas: TEMAS,
           divisiones: todas
-            .filter((c) => c.id !== proyectos?.id)
+            .filter((c) => !esCarpetaEspecial(c.nombre))
             .map((c) => ({ clave: c.id, carpetaId: c.id, ...separarNumero(c.nombre) })),
         });
         return;
@@ -587,6 +629,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           items: (data.files ?? []).map((f) => aSalida(f)),
           siguientePagina: data.nextPageToken ?? null,
         });
+        return;
+      }
+
+      // Productos ya usados en la division (subcarpetas de cualquier .../Producto): sugerencias
+      // al subir, asi no se crean "ARPILLA" y "ARPILLAS" por separado.
+      if (accion === "productos") {
+        const division = (await carpetasRaiz(token)).find((c) => c.id === String(req.query.division ?? ""));
+        if (!division) throw new ErrorAuth(400, "Carpeta no valida.");
+        const temaProducto = TEMAS.find((t) => t.clave === "producto")!.nombre;
+        const rutas = TIPOS.flatMap((t) => (t.estados ?? []).map((e) => [t.nombre, e.nombre, temaProducto]));
+        const nombres = new Set<string>();
+        const catalogo = (await carpetasRaiz(token)).find((c) => c.nombre === CARPETA_CATALOGO);
+        if (catalogo) {
+          const enCatalogo = await buscarCarpeta(division.nombre, catalogo.id, token);
+          if (enCatalogo) {
+            const q = encodeURIComponent(`'${escaparQ(enCatalogo)}' in parents and mimeType='${MIME_CARPETA}' and trashed=false`);
+            const data = await driveGet<{ files?: { name: string }[] }>(
+              `files?q=${q}&fields=files(name)&pageSize=200&${TODAS_LAS_UNIDADES}`,
+              token
+            );
+            for (const f of data.files ?? []) nombres.add(f.name);
+          }
+        }
+        await Promise.all(
+          rutas.map(async (ruta) => {
+            let actual: string | null = division.id;
+            for (const n of ruta) {
+              actual = actual ? await buscarCarpeta(n, actual, token) : null;
+            }
+            if (!actual) return;
+            const q = encodeURIComponent(`'${escaparQ(actual)}' in parents and mimeType='${MIME_CARPETA}' and trashed=false`);
+            const data = await driveGet<{ files?: { name: string }[] }>(
+              `files?q=${q}&fields=files(name)&pageSize=200&${TODAS_LAS_UNIDADES}`,
+              token
+            );
+            for (const f of data.files ?? []) if (!ES_ANIO.test(f.name)) nombres.add(f.name);
+          })
+        );
+        res.status(200).json({ productos: [...nombres].sort((a, b) => a.localeCompare(b, "es")) });
         return;
       }
 
@@ -632,6 +713,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tipo?: string;
         estado?: string;
         tema?: string;
+        producto?: string;
+        catalogo?: boolean;
         anio?: number;
         mes?: number;
         id?: string;
@@ -644,6 +727,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         cacheRaiz = null;
         const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
         if (!division) throw new ErrorAuth(400, "Carpeta no valida.");
+        if (body.catalogo) {
+          if (esCarpetaEspecial(division.nombre)) throw new ErrorAuth(400, "Elige una division.");
+          const producto = limpiarProducto(body.producto);
+          const catalogoId = await obtenerOCrearCarpeta(CARPETA_CATALOGO, raizId(), token);
+          const carpetaId = await resolverDestino(catalogoId, [division.nombre, ...(producto ? [producto] : [])], token);
+          cacheRaiz = null;
+          cacheArbol = null;
+          res.status(200).json({ carpetaId });
+          return;
+        }
         const carpetaId = await resolverDestino(division.id, nombresDestino(body), token);
         cacheArbol = null;
         res.status(200).json({ carpetaId });
@@ -654,7 +747,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         exigirRol(usuario, ROLES_BORRAN, "Solo superadmin o lider audiovisual pueden ordenar.");
         cacheRaiz = null;
         const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
-        if (!division || division.nombre === CARPETA_PROYECTOS) throw new ErrorAuth(400, "Carpeta no valida.");
+        if (!division || esCarpetaEspecial(division.nombre)) throw new ErrorAuth(400, "Carpeta no valida.");
         // Ordenar solo una subcarpeta: tiene que vivir dentro de ESTA division.
         let desde: { id: string; rutaInicial: string[] } | undefined;
         if (body.desde && body.desde !== division.id) {
@@ -686,7 +779,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (body.accion === "moverOrden") {
         exigirRol(usuario, ROLES_BORRAN, "Solo superadmin o lider audiovisual pueden ordenar.");
         const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
-        if (!division || division.nombre === CARPETA_PROYECTOS) throw new ErrorAuth(400, "Carpeta no valida.");
+        if (!division || esCarpetaEspecial(division.nombre)) throw new ErrorAuth(400, "Carpeta no valida.");
         const items = Array.isArray(body.items) ? body.items.slice(0, MAX_MOVER) : [];
         const cache = new Map<string, string>();
         const resultados: { id: string; ok: boolean; error?: string }[] = [];
@@ -727,7 +820,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         exigirRol(usuario, ROLES_BORRAN, "Solo superadmin o lider audiovisual pueden crear la estructura.");
         cacheRaiz = null;
         const division = (await carpetasRaiz(token)).find((c) => c.id === body.division);
-        if (!division || division.nombre === CARPETA_PROYECTOS) throw new ErrorAuth(400, "Carpeta no valida.");
+        if (!division || esCarpetaEspecial(division.nombre)) throw new ErrorAuth(400, "Carpeta no valida.");
         await crearEstructura(division.id, token);
         cacheArbol = null;
         res.status(200).json({ ok: true });

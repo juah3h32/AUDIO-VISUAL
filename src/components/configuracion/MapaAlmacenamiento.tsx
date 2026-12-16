@@ -35,21 +35,27 @@ const ARBOL_BIBLIOTECA: Nodo[] = [
         nombre: "Videos",
         icono: Film,
         hijos: [
-          { nombre: "RAW (S-Log)", nota: "Maquinaria · Personal · Producto · Planta → AAAA → MM MES" },
-          { nombre: "Editados", nota: "Maquinaria · Personal · Producto · Planta → AAAA → MM MES" },
+          { nombre: "RAW (S-Log)", nota: "Maquinaria · Personal · Producto (→ nombre del producto) · Planta → AAAA → MM MES" },
+          { nombre: "Editados", nota: "Maquinaria · Personal · Producto (→ nombre del producto) · Planta → AAAA → MM MES" },
         ],
       },
       {
         nombre: "Fotos",
         icono: ImageIcon,
         hijos: [
-          { nombre: "RAW", nota: "tema → año → mes" },
-          { nombre: "Editadas", nota: "tema → año → mes" },
+          { nombre: "RAW", nota: "tema (Producto → nombre del producto) → año → mes" },
+          { nombre: "Editadas", nota: "tema (Producto → nombre del producto) → año → mes" },
         ],
       },
       { nombre: "Diseños", icono: Palette, nota: "año → mes" },
       { nombre: "Documentos", icono: FileText, nota: "año → mes" },
     ],
+  },
+  {
+    nombre: "Catálogo",
+    tono: "text-pink-600 dark:text-pink-400",
+    nota: "fotos de producto de todas las divisiones",
+    hijos: [{ nombre: "<División>", hijos: [{ nombre: "<Producto>", icono: ImageIcon, nota: "sin año/mes" }] }],
   },
 ];
 
@@ -89,7 +95,8 @@ const QUE_VA_DONDE: { accion: string; ruta: string }[] = [
   { accion: "Subir diseño", ruta: "AV Control / Proyecto / Diseños" },
   { accion: "Guion PDF / Material de apoyo", ruta: "AV Control / Proyecto / Guion · Material de apoyo" },
   { accion: "Logo, manual o tipografía de una marca", ruta: "AV Control / Marca / Logos · Manual · Tipografia" },
-  { accion: "Subir material en Biblioteca", ruta: "División / Tipo / RAW-Editado / Tema / Año / Mes" },
+  { accion: "Subir material en Biblioteca", ruta: "División / Tipo / RAW-Editado / Tema [/ Producto] / Año / Mes" },
+  { accion: "Subir fotos para catálogo", ruta: "Catálogo / División / Producto" },
   { accion: "Subir estando dentro de una carpeta", ruta: "Esa misma carpeta" },
 ];
 

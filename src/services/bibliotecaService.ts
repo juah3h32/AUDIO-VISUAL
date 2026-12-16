@@ -23,6 +23,8 @@ export interface InfoBiblioteca {
   raizUrl: string;
   /** Carpeta "AV Control" (entregables de proyectos) dentro de la biblioteca, si ya existe. */
   proyectosId: string | null;
+  /** Carpeta "Catálogo" (fotos de producto de todas las divisiones), si ya existe. */
+  catalogoId?: string | null;
   raizId: string;
   puedeSubir: boolean;
   puedeBorrar: boolean;
@@ -68,9 +70,12 @@ export function buscarEnBiblioteca(texto: string): Promise<{ items: ItemBibliote
 
 export async function carpetaDestino(destino: {
   division: string;
-  tipo: string;
+  tipo?: string;
   estado?: string;
   tema?: string;
+  producto?: string;
+  /** true = Catálogo/<division>/<producto> (sin tipo ni fecha). */
+  catalogo?: boolean;
   anio?: number;
   mes?: number;
 }): Promise<string> {
@@ -81,6 +86,12 @@ export async function carpetaDestino(destino: {
   return r.carpetaId;
 }
 
+/** Productos que ya tienen carpeta en la division (para sugerir al subir). */
+export async function productosDe(division: string): Promise<string[]> {
+  const r = await apiFetch<{ productos: string[] }>(`/api/biblioteca?${new URLSearchParams({ accion: "productos", division })}`);
+  return r.productos;
+}
+
 export function crearEstructuraEn(division: string): Promise<void> {
   return apiFetch("/api/biblioteca", { method: "POST", body: JSON.stringify({ accion: "crearEstructura", division }) });
 }
@@ -89,6 +100,7 @@ export interface DestinoOrden {
   tipo: string;
   estado?: string;
   tema?: string;
+  producto?: string;
   anio: number;
   mes: number;
 }

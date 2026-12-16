@@ -337,3 +337,23 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Entregables: resumen "Esta semana" (pendientes/cumplidas) ya no sale por defecto; solo con el boton "Por semana".
 - Entregables: barra de filtros en una sola linea en pantallas xl (selects flexibles, botones sin salto de texto).
 - Filtro responsable: sin filtro dice "Responsable"; opcion de la lista "Todos".
+
+### 2026-12-16 - Biblioteca: subcarpeta por producto
+- Decision usuario: fotos/videos de producto clasificados por producto dentro de cada division.
+- Ruta nueva: Division/Fotos|Videos/RAW|Editado/Producto/<PRODUCTO>/AAAA/MM MES. Nombre limpio (sin / \, MAYUSCULAS, max 60) en servidor (`limpiarProducto`).
+- Subir material: con tema Producto aparece campo "Producto" + chips de productos ya creados en esa division (GET `accion=productos`) para no duplicar. Vacio = queda en Producto sin subcarpeta. Abriendo una carpeta Producto/<X> se prellena.
+- Ordenar: lo que ya esta en Producto/<X> conserva su producto; `yaEstaEnSuLugar` acepta el nivel de producto. Mapa de Configuracion actualizado.
+- Evidencia: tsc, lint:api, build OK; 10 pruebas de funciones del servidor OK. No probado en navegador ni contra Drive real. Sin deploy.
+- Nuevo entregable: quitado el selector "Uno / Capsula (varios videos)" y el modo capsula. Ahora "Tipo de trabajo" va primero, luego Nombre, Proyecto, Revisores, Responsable. tsc + build OK. No probado en navegador.
+
+### 2026-12-16 - Catálogo (fotos de producto de todas las divisiones)
+- Carpeta de primer nivel "Catálogo" en la raiz de la Biblioteca: Catálogo/<DIVISION>/<PRODUCTO>, sin año/mes. Se crea sola con la primera subida. No cuenta como division (`esCarpetaEspecial`: no sale en divisiones, ordenar, crear estructura).
+- Subir material: selector "Biblioteca (tipo / año / mes)" | "Catálogo (división / producto)". En Catálogo solo pide division + producto (chips con productos ya usados en esa division, incluidos los del catalogo). Estando dentro de una carpeta del Catálogo sube directo ahi.
+- Biblioteca: tarjeta "Catálogo" junto a "Proyectos AV". Mapa de Configuracion actualizado.
+- tsc, lint:api, build OK. No probado en navegador ni contra Drive real. Sin deploy.
+
+### 2026-12-16 - Fotografia de producto -> Catálogo automatico
+- Nuevo entregable tipo "Fotografía de producto": campo opcional "Guardar fotos en Catálogo" (division + producto con chips de productos existentes). Se guarda en columna nueva `destino_catalogo` ({division, producto}), limpiada en servidor; solo superadmin/lider la cambian.
+- Al subir fotos de ese entregable, la carpeta se resuelve una vez a Catálogo/<DIVISION>/<PRODUCTO> y queda en carpetaFotosUrl (correcciones van ahi tambien). Sin destino: carpeta del proyecto como siempre.
+- Migracion `scripts/migrar-agregar-destino-catalogo.mjs` corrida en Turso produccion antes del deploy (el INSERT incluye la columna).
+- tsc, lint:api, build OK. No probado en navegador. Sin deploy.
