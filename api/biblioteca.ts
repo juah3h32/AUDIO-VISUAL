@@ -632,6 +632,41 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return;
       }
 
+      // Fotos que ya estan en una carpeta (subidas a mano) para vincularlas a un entregable de
+      // fotografia. Solo superadmin y solo carpetas de la Biblioteca (la cuenta de servicio las
+      // puede leer, asi miniaturas y descargas funcionan sin hacer nada publico).
+      if (accion === "imagenes") {
+        if (usuario.rol !== "superadmin") throw new ErrorAuth(403, "Solo superadmin puede vincular carpetas.");
+        const carpeta = typeof req.query.carpeta === "string" ? req.query.carpeta : "";
+        if (!/^[\w-]{10,100}$/.test(carpeta)) throw new ErrorAuth(400, "Carpeta no valida.");
+        const ruta = await rutaDentroDeRaiz(carpeta, token);
+        const meta = await driveGet<{ mimeType: string }>(
+          `files/${encodeURIComponent(carpeta)}?fields=mimeType&supportsAllDrives=true`,
+          token
+        );
+        if (meta.mimeType !== MIME_CARPETA) throw new ErrorAuth(400, "Eso no es una carpeta.");
+        const imagenes: { id: string; nombre: string }[] = [];
+        let pagina: string | undefined;
+        do {
+          const q = encodeURIComponent(`'${escaparQ(carpeta)}' in parents and trashed=false and mimeType != '${MIME_CARPETA}'`);
+          const data = await driveGet<{ files?: { id: string; name: string; mimeType: string }[]; nextPageToken?: string }>(
+            `files?q=${q}&fields=nextPageToken,files(id,name,mimeType)&orderBy=name&pageSize=1000&${TODAS_LAS_UNIDADES}${
+              pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ""
+            }`,
+            token
+          );
+          for (const f of data.files ?? []) {
+            const ext = f.name.includes(".") ? f.name.split(".").pop()!.toLowerCase() : "";
+            if (f.mimeType.startsWith("image/") || EXT_FOTO.has(ext) || EXT_FOTO_RAW.has(ext)) {
+              imagenes.push({ id: f.id, nombre: f.name });
+            }
+          }
+          pagina = data.nextPageToken;
+        } while (pagina && imagenes.length < 2000);
+        res.status(200).json({ ruta, imagenes: imagenes.slice(0, 2000) });
+        return;
+      }
+
       // Productos ya usados en la division (subcarpetas de cualquier .../Producto): sugerencias
       // al subir, asi no se crean "ARPILLA" y "ARPILLAS" por separado.
       if (accion === "productos") {

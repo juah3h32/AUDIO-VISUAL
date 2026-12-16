@@ -357,3 +357,9 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Al subir fotos de ese entregable, la carpeta se resuelve una vez a Catálogo/<DIVISION>/<PRODUCTO> y queda en carpetaFotosUrl (correcciones van ahi tambien). Sin destino: carpeta del proyecto como siempre.
 - Migracion `scripts/migrar-agregar-destino-catalogo.mjs` corrida en Turso produccion antes del deploy (el INSERT incluye la columna).
 - tsc, lint:api, build OK. No probado en navegador. Sin deploy.
+
+### 2026-12-16 - Vincular fotos ya subidas a Drive (superadmin)
+- Entregable de fotografia: boton "Vincular fotos que ya están en Drive" (solo superadmin) -> `VincularCarpetaDialog`: navegar la Biblioteca (divisiones, Catálogo, AV Control) o pegar link de carpeta; muestra cuantas fotos hay + 6 miniaturas; agregar o reemplazar galeria. Guarda como una subida normal (galeria, carpetaFotosUrl, ultimaActividad, pasa a revision, avisa revisores) sin volver a subir nada.
+- API `GET /api/biblioteca?accion=imagenes&carpeta=ID`: solo superadmin, carpeta validada dentro de la Biblioteca (rutaDentroDeRaiz) y que sea carpeta; imagenes + RAW, orden por nombre, tope 2000. No se hace publico nada (la cuenta de servicio ya lee la Biblioteca).
+- Limite: carpetas fuera de la Biblioteca se rechazan (miniaturas/descargas no funcionarian).
+- tsc, lint:api, build OK. No probado en navegador ni contra Drive real. Sin deploy.

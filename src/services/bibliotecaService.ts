@@ -92,6 +92,13 @@ export async function productosDe(division: string): Promise<string[]> {
   return r.productos;
 }
 
+/** Fotos de una carpeta de la Biblioteca (solo superadmin): para vincular las ya subidas a mano. */
+export function imagenesDeCarpeta(
+  carpeta: string
+): Promise<{ ruta: RutaBiblioteca; imagenes: { id: string; nombre: string }[] }> {
+  return apiFetch(`/api/biblioteca?${new URLSearchParams({ accion: "imagenes", carpeta })}`);
+}
+
 export function crearEstructuraEn(division: string): Promise<void> {
   return apiFetch("/api/biblioteca", { method: "POST", body: JSON.stringify({ accion: "crearEstructura", division }) });
 }

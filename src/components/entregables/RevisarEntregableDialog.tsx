@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { BotonDescargar } from "@/components/BotonDescargar";
 import { carpetaDestino } from "@/services/bibliotecaService";
+import { VincularCarpetaDialog } from "@/components/entregables/VincularCarpetaDialog";
 import { ZonaArrastre, eventoDeArchivos } from "@/components/ZonaArrastre";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
@@ -36,6 +37,7 @@ import {
   Trash2,
   Upload,
   X,
+  FolderInput,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useUploadQueue } from "@/context/UploadQueueContext";
@@ -985,6 +987,25 @@ export function RevisarEntregableDialog({
     } finally {
       setSubiendoFotos(false);
       setProgresoFotos(null);
+    }
+  };
+
+  // Superadmin: fotos que ya estaban en una carpeta de la Biblioteca (subidas a mano) se
+  // vinculan tal cual a la galeria, sin volver a subirlas. Cuenta igual que subirlas.
+  const [vincularAbierto, setVincularAbierto] = useState(false);
+  const onVincularCarpeta = async ({ fileIds, carpetaId, reemplazar }: { fileIds: string[]; carpetaId: string; reemplazar: boolean }) => {
+    const base = reemplazar ? [] : galeriaFotos;
+    const nuevas = fileIds.map((id) => `https://drive.google.com/file/d/${id}/preview`).filter((u) => !base.includes(u));
+    if (nuevas.length === 0 && !reemplazar) throw new Error("Esas fotos ya están en la galería.");
+    await guardarFotos.mutateAsync({
+      id: entregable.id,
+      fotos: [...base, ...nuevas],
+      comoHistorico: completandoHistorico,
+      carpetaFotosUrl: `https://drive.google.com/drive/folders/${carpetaId}`,
+      ...(completandoHistorico ? {} : { ultimaActividad: calcularUltimaActividad(entregable, usuario.id) }),
+    });
+    if (!completandoHistorico) {
+      notificarRevisores(`Se vincularon ${nuevas.length} fotos ya subidas a "${entregable.nombre}".`);
     }
   };
 
@@ -2206,6 +2227,26 @@ export function RevisarEntregableDialog({
           </Button>
         )}
       </div>
+      {usuario.rol === "superadmin" && (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => setVincularAbierto(true)}
+            disabled={subiendoFotos}
+            title="Las fotos ya están en Drive (subidas a mano): elegir su carpeta y vincularlas sin volver a subir"
+          >
+            <FolderInput className="h-4 w-4" /> Vincular fotos que ya están en Drive
+          </Button>
+          <VincularCarpetaDialog
+            open={vincularAbierto}
+            onOpenChange={setVincularAbierto}
+            hayFotos={galeriaFotos.length > 0}
+            onVincular={onVincularCarpeta}
+          />
+        </>
+      )}
     </div>
   );
 
