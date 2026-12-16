@@ -2247,29 +2247,59 @@ export function RevisarEntregableDialog({
   const puedeSubirPortadas = puedeEditarMaterial || puedeAsignarEntregables(usuario);
   const portadas = entregable.portadas ?? [];
   const bloquePortadas = !esFoto && !esDiseno && !esPaginaWeb && (puedeSubirPortadas || portadas.length > 0) && (
-    <div className="space-y-2 rounded-md border border-border p-3">
+    <div className="space-y-2 rounded-xl border border-border bg-gradient-to-b from-bg-secondary/70 to-card p-3">
       <div className="flex items-center justify-between gap-2">
-        <Label className="flex items-center gap-1.5">
-          <ImageIcon className="h-4 w-4" /> Portadas del video
-        </Label>
-        {portadas.length > 0 && <span className="text-xs text-muted-foreground">{portadas.length}</span>}
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-text-primary">
+          <ImageIcon className="h-4 w-4 text-accent" /> Portadas
+          {portadas.length > 0 && (
+            <span className="rounded-full bg-bg-secondary px-1.5 text-[11px] font-medium text-muted-foreground">{portadas.length}</span>
+          )}
+        </p>
+        {puedeSubirPortadas && (
+          <>
+            <input ref={inputPortadasRef} type="file" accept="image/*" multiple className="hidden" onChange={onSeleccionarPortadas} />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1 px-2 text-xs"
+              onClick={() => inputPortadasRef.current?.click()}
+              disabled={subiendoPortadas}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {subiendoPortadas ? "Subiendo..." : portadas.length > 0 ? "Agregar" : "Subir portada"}
+            </Button>
+          </>
+        )}
       </div>
       {portadas.length > 0 ? (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="sin-barra flex gap-2 overflow-x-auto pb-0.5">
           {portadas.map((url, i) => {
             const fileId = extraerFileIdDrive(url);
-            const nombreArchivo = `${entregable.nombre} - portada ${i + 1}`;
             return (
-              <div key={url} className="overflow-hidden rounded-lg border border-border bg-card">
-                <a href={url} target="_blank" rel="noreferrer" className="relative block aspect-video bg-bg-secondary" title="Ver portada">
-                  <img src={url} alt={`Portada ${i + 1}`} loading="lazy" className="absolute inset-0 h-full w-full object-contain" />
-                </a>
-                <div className="flex items-center gap-1 p-1.5">
+              <div
+                key={url}
+                className="group relative aspect-video w-40 shrink-0 overflow-hidden rounded-lg bg-black ring-1 ring-border"
+              >
+                {/* Miniatura real via /api/drive-thumbnail (el link de Drive no es una imagen). */}
+                {fileId ? (
+                  <a href={url} target="_blank" rel="noreferrer" title="Ver en grande">
+                    <img
+                      src={`/api/drive-thumbnail?id=${encodeURIComponent(fileId)}&size=640`}
+                      alt={`Portada ${i + 1}`}
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                    />
+                  </a>
+                ) : (
+                  <ImageIcon className="absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 text-white/50" />
+                )}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-end gap-1 bg-gradient-to-t from-black/75 to-transparent p-1.5 pt-5">
                   {fileId && (
                     <BotonDescargar
                       fileId={fileId}
-                      nombre={nombreArchivo}
-                      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-7 flex-1 px-2 text-xs")}
+                      nombre={`${entregable.nombre} - portada ${i + 1}`}
+                      className="pointer-events-auto flex h-7 items-center gap-1 rounded-md bg-white/95 px-2 text-[11px] font-semibold text-black shadow hover:bg-white disabled:opacity-70"
                       aria-label={`Descargar portada ${i + 1}`}
                     >
                       Descargar
@@ -2279,7 +2309,7 @@ export function RevisarEntregableDialog({
                     <button
                       type="button"
                       onClick={() => onEliminarPortada(url)}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-red-50 hover:text-destructive dark:hover:bg-red-400/10"
+                      className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-white hover:bg-destructive"
                       title="Quitar portada"
                       aria-label={`Quitar portada ${i + 1}`}
                     >
@@ -2292,22 +2322,7 @@ export function RevisarEntregableDialog({
           })}
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground">Sube la portada (thumbnail) para que Community la descargue al publicar.</p>
-      )}
-      {puedeSubirPortadas && (
-        <>
-          <input ref={inputPortadasRef} type="file" accept="image/*" multiple className="hidden" onChange={onSeleccionarPortadas} />
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            onClick={() => inputPortadasRef.current?.click()}
-            disabled={subiendoPortadas}
-          >
-            <Upload className="h-4 w-4" />
-            {subiendoPortadas ? "Subiendo..." : portadas.length > 0 ? "Agregar otra portada" : "Subir portada"}
-          </Button>
-        </>
+        <p className="text-xs text-muted-foreground">Aún no hay portada. Súbela para que Community la descargue al publicar.</p>
       )}
       {errorPortadas && <p className="text-xs text-destructive">{errorPortadas}</p>}
     </div>
@@ -3101,6 +3116,8 @@ export function RevisarEntregableDialog({
           fotografia, cargada como historico ya cerrado) nunca se alcanzaba a ver ningun
           comentario, aunque los hubiera. Lo unico que sigue dependiendo de `yaResuelto` es poder
           agregar uno NUEVO — no tiene sentido seguir corrigiendo algo que ya se aprobo/entrego. */}
+      {/* Portadas arriba de Observaciones: Community las ve y descarga sin bajar todo el panel. */}
+      {bloquePortadas}
       <div className="space-y-2">
         <Label>Observaciones</Label>
         <div
@@ -3311,7 +3328,6 @@ export function RevisarEntregableDialog({
       {bloqueSubirMaterial}
       {bloqueFotosSinFondo}
       {bloqueSubirVideo}
-      {bloquePortadas}
       {bloqueEnviarPaginaWeb}
       {bloqueArchivosDiseno}
     </div>

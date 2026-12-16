@@ -309,3 +309,8 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Nuevo campo `portadas` (array de URLs) en entregables: columna `portadas TEXT` (schema + `scripts/migrar-agregar-portadas.mjs`), `COLUMNAS_JSON`, `guardarPortadas`/`useGuardarPortadas`.
 - Revisar entregable (solo video; no foto/diseño/pagina web): bloque "Portadas del video" con miniatura, Descargar (BotonDescargar) y quitar. Suben/quitan superadmin, lider o quien edita; todos los que abren el entregable las ven y descargan (Community). Se guardan en Drive en subcarpeta "Portadas" del proyecto. No cambia estado.
 - tsc, lint:api, build OK. Migracion corrida en Turso produccion (columna portadas agregada). No probado en navegador.
+
+### 2026-12-16 - Portadas: vista previa y lugar
+- Bug: la miniatura salia rota porque `<img>` usaba el link de vista de Drive (no es imagen). Ahora `/api/drive-thumbnail?id=...&size=640`.
+- Bloque movido arriba de "Observaciones" (antes al fondo del panel): tira horizontal de miniaturas 16:9 con "Descargar" y quitar encima de la imagen; boton "Subir portada"/"Agregar" en el encabezado.
+- tsc + build OK. No probado en navegador. Sin deploy.
