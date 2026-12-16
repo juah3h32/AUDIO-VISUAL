@@ -380,6 +380,9 @@ export function RevisarEntregableDialog({
   };
   // Cambio de fecha de entrega: confirmacion en modal centrado (antes window.confirm).
   const [fechaPropuesta, setFechaPropuesta] = useState<string | null>(null);
+  // Dialogo "Vincular fotos que ya estan en Drive" (superadmin). Aqui arriba, antes del
+  // `return null` temprano: un hook despues de ese return rompe React (error #310).
+  const [vincularAbierto, setVincularAbierto] = useState(false);
   const [errorFecha, setErrorFecha] = useState<string | null>(null);
   const confirmarCambioFecha = async () => {
     if (!entregable || !fechaPropuesta) return;
@@ -992,7 +995,6 @@ export function RevisarEntregableDialog({
 
   // Superadmin: fotos que ya estaban en una carpeta de la Biblioteca (subidas a mano) se
   // vinculan tal cual a la galeria, sin volver a subirlas. Cuenta igual que subirlas.
-  const [vincularAbierto, setVincularAbierto] = useState(false);
   const onVincularCarpeta = async ({ fileIds, carpetaId, reemplazar }: { fileIds: string[]; carpetaId: string; reemplazar: boolean }) => {
     const base = reemplazar ? [] : galeriaFotos;
     const nuevas = fileIds.map((id) => `https://drive.google.com/file/d/${id}/preview`).filter((u) => !base.includes(u));

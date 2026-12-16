@@ -363,3 +363,4 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - API `GET /api/biblioteca?accion=imagenes&carpeta=ID`: solo superadmin, carpeta validada dentro de la Biblioteca (rutaDentroDeRaiz) y que sea carpeta; imagenes + RAW, orden por nombre, tope 2000. No se hace publico nada (la cuenta de servicio ya lee la Biblioteca).
 - Limite: carpetas fuera de la Biblioteca se rechazan (miniaturas/descargas no funcionarian).
 - tsc, lint:api, build OK. No probado en navegador ni contra Drive real. Sin deploy.
+- Fix: error React #310 al abrir entregable (useState de "vincular" quedo despues del return temprano). Movido arriba. Deploy inmediato.
