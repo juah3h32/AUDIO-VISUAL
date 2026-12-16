@@ -184,6 +184,7 @@ CREATE TABLE IF NOT EXISTS entregables (
   url_pagina_web TEXT,
   archivos_diseno TEXT,
   fotos_sin_fondo TEXT,
+  portadas TEXT,
   guion_pdf TEXT,
   es_demo INTEGER NOT NULL DEFAULT 0,
   checklist TEXT,

@@ -30,6 +30,7 @@ import {
   etiquetarOrientacionAlt,
   guardarFotos,
   guardarFotosSinFondo,
+  guardarPortadas,
   listarComentarios,
   marcarComentariosCorregidos,
   eliminarComentario,
@@ -347,6 +348,14 @@ export function useGuardarFotos() {
       carpetaFotosUrl?: string;
       ultimaActividad?: UltimaActividadEntregable;
     }) => guardarFotos(id, fotos, { comoHistorico, carpetaFotosUrl, ultimaActividad }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["entregables"] }),
+  });
+}
+
+export function useGuardarPortadas() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, portadas }: { id: string; portadas: string[] }) => guardarPortadas(id, portadas),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["entregables"] }),
   });
 }

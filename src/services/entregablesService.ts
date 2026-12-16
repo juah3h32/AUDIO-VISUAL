@@ -335,6 +335,15 @@ export async function guardarFotos(
   } as Partial<Entregable>);
 }
 
+/** Portadas del video (ver `portadas` en types): material aparte, no toca estado. */
+export async function guardarPortadas(id: string, portadas: string[]): Promise<void> {
+  if (esModoDemo) {
+    demoStore = demoStore.map((e) => (e.id === id ? { ...e, portadas } : e));
+    return;
+  }
+  await actualizarEntregable(id, { portadas } as Partial<Entregable>);
+}
+
 /** Galeria aparte de versiones SIN FONDO (PNG transparente) — a diferencia de `guardarFotos`, no
  * toca la portada (`urlRevision`/`urlFinal`) ni el `estado`: es material adicional, no el
  * entregable principal. */

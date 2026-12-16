@@ -304,3 +304,8 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Boton "Ordenar toda la biblioteca" en la raiz (superadmin/lider): `OrdenarDialog` con prop `todas` revisa cada division en serie, junta la propuesta (con [Division] en cada archivo), se desmarca lo que no se quiera y mueve en lotes de una sola division (moverOrden valida contra esa division). Divisiones que fallen al revisar se avisan sin tumbar las demas.
 - Miniaturas 4:3 (entrada anterior) siguen pendientes de deploy.
 - tsc + build OK. No probado en navegador ni contra Drive real. No ejecute el orden: mover archivos en Drive lo hace el usuario con el boton tras revisar la propuesta. Sin deploy.
+
+### 2026-12-16 - Portadas de video
+- Nuevo campo `portadas` (array de URLs) en entregables: columna `portadas TEXT` (schema + `scripts/migrar-agregar-portadas.mjs`), `COLUMNAS_JSON`, `guardarPortadas`/`useGuardarPortadas`.
+- Revisar entregable (solo video; no foto/diseño/pagina web): bloque "Portadas del video" con miniatura, Descargar (BotonDescargar) y quitar. Suben/quitan superadmin, lider o quien edita; todos los que abren el entregable las ven y descargan (Community). Se guardan en Drive en subcarpeta "Portadas" del proyecto. No cambia estado.
+- tsc, lint:api, build OK. Migracion corrida en Turso produccion (columna portadas agregada). No probado en navegador.

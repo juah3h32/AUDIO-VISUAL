@@ -61,6 +61,7 @@ import {
   useActualizarCarpetaFotos,
   useGuardarFotos,
   useGuardarFotosSinFondo,
+  useGuardarPortadas,
   useMarcarComentariosCorregidos,
   useEliminarComentario,
   useMarcarDemo,
@@ -113,7 +114,7 @@ import {
   ULTIMA_ACTIVIDAD_BADGE,
   ULTIMA_ACTIVIDAD_LABELS,
 } from "@/lib/labels";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -414,6 +415,11 @@ export function RevisarEntregableDialog({
   const [subiendoSinFondo, setSubiendoSinFondo] = useState(false);
   const [errorSinFondo, setErrorSinFondo] = useState<string | null>(null);
   const guardarFotosSinFondo = useGuardarFotosSinFondo();
+  // Portadas del video (miniatura para redes) — las sube superadmin/quien edita, Community las baja.
+  const inputPortadasRef = useRef<HTMLInputElement>(null);
+  const [subiendoPortadas, setSubiendoPortadas] = useState(false);
+  const [errorPortadas, setErrorPortadas] = useState<string | null>(null);
+  const guardarPortadas = useGuardarPortadas();
   // Se detiene DESPUES de que termine de subir la foto en curso (no a la mitad) — evita dejar un
   // archivo a medio subir en Drive.
   const cancelarFotosRef = useRef(false);
@@ -1016,6 +1022,49 @@ export function RevisarEntregableDialog({
     } finally {
       setSubiendoSinFondo(false);
     }
+  };
+
+  const onSeleccionarPortadas = async (e: ChangeEvent<HTMLInputElement>) => {
+    const archivos = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (archivos.length === 0) return;
+    setErrorPortadas(null);
+    setSubiendoPortadas(true);
+    const tareaId = iniciarTarea(`${archivos.length > 1 ? `${archivos.length} portadas` : "Portada"}: ${entregable.nombre}`);
+    const base = entregable.portadas?.length ?? 0;
+    try {
+      const nuevas: string[] = [];
+      for (let i = 0; i < archivos.length; i++) {
+        const subida = await subirArchivoCentralizado(archivos[i], {
+          signal: senalDe(tareaId),
+          nombre: `${nombreProyecto ?? "Sin proyecto"} - ${entregable.nombre} (portada ${base + i + 1})`,
+          nombreCarpeta: nombreProyecto ?? "Sin proyecto",
+          subcarpeta: "Portadas",
+          onProgress: (pct) =>
+            actualizarProgreso(tareaId, Math.round(((i + pct / 100) / archivos.length) * 100), {
+              hechos: i,
+              total: archivos.length,
+            }),
+        });
+        nuevas.push(subida.previewUrl);
+      }
+      await guardarPortadas.mutateAsync({ id: entregable.id, portadas: [...(entregable.portadas ?? []), ...nuevas] });
+      marcarLista(tareaId);
+    } catch (err) {
+      if (esCancelada(err)) return;
+      const mensaje = mensajeErrorAuth(err);
+      setErrorPortadas(mensaje);
+      marcarError(tareaId, mensaje);
+    } finally {
+      setSubiendoPortadas(false);
+    }
+  };
+
+  const onEliminarPortada = async (url: string) => {
+    await guardarPortadas.mutateAsync({
+      id: entregable.id,
+      portadas: (entregable.portadas ?? []).filter((f) => f !== url),
+    });
   };
 
   const onEliminarFotoSinFondo = async (url: string) => {
@@ -2193,6 +2242,77 @@ export function RevisarEntregableDialog({
     </div>
   );
 
+  // Portadas del video (thumbnail para YouTube/Reels): cualquiera que abre el entregable las ve y
+  // descarga (Community al publicar); subir/quitar: superadmin o quien edita el material.
+  const puedeSubirPortadas = puedeEditarMaterial || puedeAsignarEntregables(usuario);
+  const portadas = entregable.portadas ?? [];
+  const bloquePortadas = !esFoto && !esDiseno && !esPaginaWeb && (puedeSubirPortadas || portadas.length > 0) && (
+    <div className="space-y-2 rounded-md border border-border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <Label className="flex items-center gap-1.5">
+          <ImageIcon className="h-4 w-4" /> Portadas del video
+        </Label>
+        {portadas.length > 0 && <span className="text-xs text-muted-foreground">{portadas.length}</span>}
+      </div>
+      {portadas.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {portadas.map((url, i) => {
+            const fileId = extraerFileIdDrive(url);
+            const nombreArchivo = `${entregable.nombre} - portada ${i + 1}`;
+            return (
+              <div key={url} className="overflow-hidden rounded-lg border border-border bg-card">
+                <a href={url} target="_blank" rel="noreferrer" className="relative block aspect-video bg-bg-secondary" title="Ver portada">
+                  <img src={url} alt={`Portada ${i + 1}`} loading="lazy" className="absolute inset-0 h-full w-full object-contain" />
+                </a>
+                <div className="flex items-center gap-1 p-1.5">
+                  {fileId && (
+                    <BotonDescargar
+                      fileId={fileId}
+                      nombre={nombreArchivo}
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-7 flex-1 px-2 text-xs")}
+                      aria-label={`Descargar portada ${i + 1}`}
+                    >
+                      Descargar
+                    </BotonDescargar>
+                  )}
+                  {puedeSubirPortadas && (
+                    <button
+                      type="button"
+                      onClick={() => onEliminarPortada(url)}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-red-50 hover:text-destructive dark:hover:bg-red-400/10"
+                      title="Quitar portada"
+                      aria-label={`Quitar portada ${i + 1}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">Sube la portada (thumbnail) para que Community la descargue al publicar.</p>
+      )}
+      {puedeSubirPortadas && (
+        <>
+          <input ref={inputPortadasRef} type="file" accept="image/*" multiple className="hidden" onChange={onSeleccionarPortadas} />
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => inputPortadasRef.current?.click()}
+            disabled={subiendoPortadas}
+          >
+            <Upload className="h-4 w-4" />
+            {subiendoPortadas ? "Subiendo..." : portadas.length > 0 ? "Agregar otra portada" : "Subir portada"}
+          </Button>
+        </>
+      )}
+      {errorPortadas && <p className="text-xs text-destructive">{errorPortadas}</p>}
+    </div>
+  );
+
   const bloqueSubirVideo = puedeEditarMaterial && puedeSubirVideos(usuario) && !esFoto && (
     <div className="space-y-2 rounded-md border border-border p-3">
       <Label>{esDiseno ? "Subir diseño" : esPaginaWeb ? "Subir captura" : "Subir video"}</Label>
@@ -3191,6 +3311,7 @@ export function RevisarEntregableDialog({
       {bloqueSubirMaterial}
       {bloqueFotosSinFondo}
       {bloqueSubirVideo}
+      {bloquePortadas}
       {bloqueEnviarPaginaWeb}
       {bloqueArchivosDiseno}
     </div>

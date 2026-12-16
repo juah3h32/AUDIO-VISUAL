@@ -266,6 +266,9 @@ export interface Entregable {
    * la transparente para usar encima de otro diseño/fondo). Sin relacion de indice con `fotos`
    * (no es "la foto 1 sin fondo"), solo material adicional disponible cuando haga falta. */
   fotosSinFondo?: string[];
+  /** Portadas (miniatura/thumbnail) del video para redes — imagenes aparte que sube superadmin o
+   * quien edita, y Community descarga al publicar. No cambian estado ni el video. */
+  portadas?: string[];
   /** Guion (dialogo/subtitulos) ya APROBADO del que sale este video — para poder copiar texto
    * del guion directo desde el dialogo de revision, sin tener que ir a buscarlo a la pestaña de
    * Guiones. Solo tiene sentido en video (no en fotografia/diseño, que no llevan dialogo). */
