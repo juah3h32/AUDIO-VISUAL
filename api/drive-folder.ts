@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { GoogleAuth } from "google-auth-library";
 import { ErrorAuth, requerirSesion } from "./_shared/session.js";
+import { tokenPropietarioDrive } from "./_shared/driveOwner.js";
 
 /**
  * Resuelve la carpeta de Drive donde vive un archivo (su `parents[0]`) — para backfill del link
@@ -42,7 +43,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const fileId = typeof req.query.id === "string" ? req.query.id : null;
-  if (!fileId) {
+  if (!fileId || !/^[\w-]{10,100}$/.test(fileId)) {
     res.status(400).json({ error: "Falta el id del archivo." });
     return;
   }
@@ -69,13 +70,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  if (!metaRes.ok) {
+  let carpetaId: string | undefined;
+  if (metaRes.ok) {
+    const data = (await metaRes.json()) as { parents?: string[] };
+    carpetaId = data.parents?.[0];
+  }
+  // Drive solo devuelve `parents` si quien pregunta tambien ve la carpeta. La cuenta de servicio
+  // lee las fotos (compartidas archivo por archivo o por una carpeta de arriba) pero a veces no
+  // su carpeta directa — ej. fotos subidas a mano a la Biblioteca. Segundo intento con la cuenta
+  // dueña de la Biblioteca.
+  if (!carpetaId) {
+    try {
+      const tokenDueno = await tokenPropietarioDrive();
+      const r = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=parents&supportsAllDrives=true`,
+        { headers: { Authorization: `Bearer ${tokenDueno}` } }
+      );
+      if (r.ok) carpetaId = ((await r.json()) as { parents?: string[] }).parents?.[0];
+    } catch {
+      // sin token de dueño (ej. local): se queda el error de abajo
+    }
+  }
+  if (!carpetaId && !metaRes.ok) {
     res.status(metaRes.status).json({ error: "Drive no entrego los metadatos del archivo." });
     return;
   }
-
-  const data = (await metaRes.json()) as { parents?: string[] };
-  const carpetaId = data.parents?.[0];
   if (!carpetaId) {
     res.status(404).json({ error: "Este archivo no tiene carpeta (o no se pudo leer)." });
     return;

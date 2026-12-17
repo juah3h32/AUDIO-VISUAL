@@ -1261,9 +1261,12 @@ export function RevisarEntregableDialog({
       comoHistorico: completandoHistorico,
     });
     marcarFotosParaBorrar.mutate({ id: entregable.id, fotosParaBorrar: [] });
-    // Sin fotos ya no tiene sentido que "Drive" siga llevando a la carpeta (ej. la vinculada por error).
-    if (nuevaGaleria.length === 0 && entregable.carpetaFotosUrl) {
-      actualizarCarpetaFotos.mutate({ id: entregable.id, carpetaFotosUrl: "" });
+    // La carpeta ligada se recalcula con las fotos que quedan (ej. se quitaron las de una carpeta
+    // vinculada por error: "Drive" vuelve a llevar a la de las fotos buenas). Sin fotos, se quita.
+    if (nuevaGaleria.length === 0) {
+      if (entregable.carpetaFotosUrl) actualizarCarpetaFotos.mutate({ id: entregable.id, carpetaFotosUrl: "" });
+    } else {
+      void onObtenerCarpeta();
     }
     if (!borrarEnDrive) return;
     let protegidas = 0;
@@ -1371,8 +1374,10 @@ export function RevisarEntregableDialog({
   // Backfill para galerias subidas ANTES de que `carpetaFotosUrl` existiera: pide la carpeta del
   // archivo via `/api/drive-folder` (cuenta de servicio, cualquiera con sesion puede leerla) y la
   // guarda.
+  // Usa el ref (no `galeriaFotos` del render) para que funcione justo despues de quitar fotos.
   const onObtenerCarpeta = async () => {
-    const primerFileId = galeriaFotos[0] ? extraerFileIdDrive(galeriaFotos[0]) : null;
+    const primera = galeriaFotosRef.current[0];
+    const primerFileId = primera ? extraerFileIdDrive(primera) : null;
     if (!primerFileId) return;
     setErrorCarpeta(null);
     setResolviendoCarpeta(true);
@@ -2014,14 +2019,16 @@ export function RevisarEntregableDialog({
               {carpetaLigada.data?.ruta.slice(1).map((r) => r.nombre).join(" / ") || "esta carpeta"}
             </span>
             . No se borra nada en Drive. Las fotos de esa carpeta que sigan en la galería se quitan con "Editar fotos" →
-            marcar → "Solo quitar".
+            marcar → "Solo quitar". Si quedan fotos, se liga sola la carpeta donde está la primera.
           </span>
         }
         confirmLabel="Desvincular"
         destructive
-        onConfirm={() => {
+        onConfirm={async () => {
           setConfirmarDesvincular(false);
-          actualizarCarpetaFotos.mutate({ id: entregable.id, carpetaFotosUrl: "" });
+          await actualizarCarpetaFotos.mutateAsync({ id: entregable.id, carpetaFotosUrl: "" });
+          // Con fotos en la galeria, se liga en automatico la carpeta real de la primera foto.
+          if (galeriaFotosRef.current.length > 0) void onObtenerCarpeta();
         }}
       />
       <Dialog open={confirmarQuitar} onOpenChange={setConfirmarQuitar}>
