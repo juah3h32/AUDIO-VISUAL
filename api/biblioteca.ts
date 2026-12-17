@@ -645,24 +645,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           token
         );
         if (meta.mimeType !== MIME_CARPETA) throw new ErrorAuth(400, "Eso no es una carpeta.");
+        // Recorre tambien las subcarpetas (fotos repartidas en varias carpetas dentro de la elegida).
         const imagenes: { id: string; nombre: string }[] = [];
-        let pagina: string | undefined;
-        do {
-          const q = encodeURIComponent(`'${escaparQ(carpeta)}' in parents and trashed=false and mimeType != '${MIME_CARPETA}'`);
-          const data = await driveGet<{ files?: { id: string; name: string; mimeType: string }[]; nextPageToken?: string }>(
-            `files?q=${q}&fields=nextPageToken,files(id,name,mimeType)&orderBy=name&pageSize=1000&${TODAS_LAS_UNIDADES}${
-              pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ""
-            }`,
-            token
-          );
-          for (const f of data.files ?? []) {
-            const ext = f.name.includes(".") ? f.name.split(".").pop()!.toLowerCase() : "";
-            if (f.mimeType.startsWith("image/") || EXT_FOTO.has(ext) || EXT_FOTO_RAW.has(ext)) {
-              imagenes.push({ id: f.id, nombre: f.name });
+        const pendientes: { id: string; prefijo: string }[] = [{ id: carpeta, prefijo: "" }];
+        let revisadas = 0;
+        while (pendientes.length > 0 && revisadas < 300 && imagenes.length < 2000) {
+          const actual = pendientes.shift()!;
+          revisadas++;
+          let pagina: string | undefined;
+          do {
+            const q = encodeURIComponent(`'${escaparQ(actual.id)}' in parents and trashed=false`);
+            const data = await driveGet<{ files?: { id: string; name: string; mimeType: string }[]; nextPageToken?: string }>(
+              `files?q=${q}&fields=nextPageToken,files(id,name,mimeType)&orderBy=name&pageSize=1000&${TODAS_LAS_UNIDADES}${
+                pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ""
+              }`,
+              token
+            );
+            for (const f of data.files ?? []) {
+              if (f.mimeType === MIME_CARPETA) {
+                pendientes.push({ id: f.id, prefijo: `${actual.prefijo}${f.name}/` });
+                continue;
+              }
+              const ext = f.name.includes(".") ? f.name.split(".").pop()!.toLowerCase() : "";
+              if (f.mimeType.startsWith("image/") || EXT_FOTO.has(ext) || EXT_FOTO_RAW.has(ext)) {
+                imagenes.push({ id: f.id, nombre: `${actual.prefijo}${f.name}` });
+              }
             }
-          }
-          pagina = data.nextPageToken;
-        } while (pagina && imagenes.length < 2000);
+            pagina = data.nextPageToken;
+          } while (pagina && imagenes.length < 2000);
+        }
+        imagenes.sort((x, y) => x.nombre.localeCompare(y.nombre, "es", { numeric: true }));
         res.status(200).json({ ruta, imagenes: imagenes.slice(0, 2000) });
         return;
       }

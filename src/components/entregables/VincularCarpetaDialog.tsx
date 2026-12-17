@@ -184,7 +184,7 @@ export function VincularCarpetaDialog({
                     <ImageIcon className="h-4 w-4 text-accent" />
                     <span>
                       <span className="font-semibold">{total} fotos</span> en{" "}
-                      {imagenes.data?.ruta.slice(1).map((r) => r.nombre).join(" / ") || "la carpeta"}
+                      {imagenes.data?.ruta.slice(1).map((r) => r.nombre).join(" / ") || "la carpeta"} <span className="text-xs text-muted-foreground">(incluye subcarpetas)</span>
                     </span>
                   </p>
                   {total > 0 && (

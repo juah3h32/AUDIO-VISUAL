@@ -364,3 +364,4 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Limite: carpetas fuera de la Biblioteca se rechazan (miniaturas/descargas no funcionarian).
 - tsc, lint:api, build OK. No probado en navegador ni contra Drive real. Sin deploy.
 - Fix: error React #310 al abrir entregable (useState de "vincular" quedo despues del return temprano). Movido arriba. Deploy inmediato.
+- Vincular fotos: ahora busca tambien en subcarpetas (hasta 300 carpetas / 2000 fotos), orden por ruta+nombre. tsc/lint/build OK. No probado contra Drive real.
