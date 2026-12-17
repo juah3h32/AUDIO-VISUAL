@@ -1,6 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { BotonDescargar } from "@/components/BotonDescargar";
-import { carpetaDestino } from "@/services/bibliotecaService";
+import { carpetaDestino, listarCarpeta } from "@/services/bibliotecaService";
 import { VincularCarpetaDialog } from "@/components/entregables/VincularCarpetaDialog";
 import { ZonaArrastre, eventoDeArchivos } from "@/components/ZonaArrastre";
 import { formatDistanceToNow } from "date-fns";
@@ -38,6 +39,7 @@ import {
   Upload,
   X,
   FolderInput,
+  Folder,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useUploadQueue } from "@/context/UploadQueueContext";
@@ -384,6 +386,21 @@ export function RevisarEntregableDialog({
   // `return null` temprano: un hook despues de ese return rompe React (error #310).
   const [vincularAbierto, setVincularAbierto] = useState(false);
   const [confirmarQuitar, setConfirmarQuitar] = useState(false);
+  // Dejar presionada una foto (~0.5 s) la marca para quitar y entra a "Editar fotos", como en la
+  // galeria del celular. `tocadoLargoRef` evita que el clic que sigue al soltar abra la foto.
+  const temporizadorPresionRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tocadoLargoRef = useRef(false);
+  // Superadmin: nombre/ruta de la carpeta ligada al entregable ("Drive" lleva ahi), para ver cual
+  // es y poder desvincularla si se eligio por error. Aqui arriba: hooks antes del return temprano.
+  const [confirmarDesvincular, setConfirmarDesvincular] = useState(false);
+  const idCarpetaLigada = entregable?.carpetaFotosUrl ? extraerCarpetaIdDrive(entregable.carpetaFotosUrl) : null;
+  const carpetaLigada = useQuery({
+    queryKey: ["biblioteca", "ruta-carpeta", idCarpetaLigada],
+    queryFn: () => listarCarpeta(idCarpetaLigada!),
+    enabled: Boolean(open && idCarpetaLigada && usuario?.rol === "superadmin"),
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
   const [errorFecha, setErrorFecha] = useState<string | null>(null);
   const confirmarCambioFecha = async () => {
     if (!entregable || !fechaPropuesta) return;
@@ -478,8 +495,15 @@ export function RevisarEntregableDialog({
   const galeriaFotosRef = useRef<string[]>(
     entregable?.fotos ?? (entregable?.urlRevision || entregable?.urlFinal ? [entregable.urlRevision || entregable.urlFinal!] : [])
   );
+  // Copia en estado para PINTAR las marcas al instante (antes la miniatura esperaba la ida y vuelta
+  // al servidor). Mientras haya escrituras de marcas en vuelo no se resincroniza desde el servidor,
+  // asi marcar varias rapido no parpadea.
+  const [marcadasVista, setMarcadasVista] = useState<string[]>(entregable?.fotosParaBorrar ?? []);
+  const escriturasMarcasRef = useRef(0);
   useEffect(() => {
+    if (escriturasMarcasRef.current > 0) return;
     fotosParaBorrarRef.current = entregable?.fotosParaBorrar ?? [];
+    setMarcadasVista(entregable?.fotosParaBorrar ?? []);
   }, [entregable?.fotosParaBorrar]);
   useEffect(() => {
     galeriaFotosRef.current =
@@ -1197,20 +1221,25 @@ export function RevisarEntregableDialog({
   // Triage rapido: marcar una foto para borrar NO la borra todavia — solo la deja señalada (ring
   // rojo + opacidad baja en la miniatura) para revisar la sesion completa de un jalon y confirmar
   // el borrado masivo al final (ver onEliminarFotosMarcadas), en vez de decidir foto por foto.
-  const fotosParaBorrar = entregable.fotosParaBorrar ?? [];
+  const fotosParaBorrar = marcadasVista;
+  const fijarMarcas = (nuevo: string[]) => {
+    fotosParaBorrarRef.current = nuevo;
+    setMarcadasVista(nuevo);
+    escriturasMarcasRef.current++;
+    marcarFotosParaBorrar.mutate(
+      { id: entregable.id, fotosParaBorrar: nuevo },
+      { onSettled: () => { escriturasMarcasRef.current = Math.max(0, escriturasMarcasRef.current - 1); } }
+    );
+  };
   const onAlternarParaBorrar = (url: string, marcar: boolean) => {
     const actual = fotosParaBorrarRef.current;
-    const nuevo = marcar ? [...new Set([...actual, url])] : actual.filter((u) => u !== url);
-    fotosParaBorrarRef.current = nuevo;
-    marcarFotosParaBorrar.mutate({ id: entregable.id, fotosParaBorrar: nuevo });
+    fijarMarcas(marcar ? [...new Set([...actual, url])] : actual.filter((u) => u !== url));
   };
 
   // Confirmacion centrada antes de quitar las marcadas: "solo quitar del entregable" (no toca
   // Drive — para fotos vinculadas por error desde una carpeta propia) o "quitar y borrar en Drive".
   const onMarcarTodasParaBorrar = (marcar: boolean) => {
-    const nuevo = marcar ? [...galeriaFotosRef.current] : [];
-    fotosParaBorrarRef.current = nuevo;
-    marcarFotosParaBorrar.mutate({ id: entregable.id, fotosParaBorrar: nuevo });
+    fijarMarcas(marcar ? [...galeriaFotosRef.current] : []);
   };
 
   const onEliminarFotosMarcadas = async (borrarEnDrive: boolean) => {
@@ -1225,12 +1254,17 @@ export function RevisarEntregableDialog({
     const nuevaGaleria = galeriaFotosRef.current.filter((f) => !marcadas.includes(f));
     galeriaFotosRef.current = nuevaGaleria;
     fotosParaBorrarRef.current = [];
+    setMarcadasVista([]);
     await guardarFotos.mutateAsync({
       id: entregable.id,
       fotos: nuevaGaleria,
       comoHistorico: completandoHistorico,
     });
     marcarFotosParaBorrar.mutate({ id: entregable.id, fotosParaBorrar: [] });
+    // Sin fotos ya no tiene sentido que "Drive" siga llevando a la carpeta (ej. la vinculada por error).
+    if (nuevaGaleria.length === 0 && entregable.carpetaFotosUrl) {
+      actualizarCarpetaFotos.mutate({ id: entregable.id, carpetaFotosUrl: "" });
+    }
     if (!borrarEnDrive) return;
     let protegidas = 0;
     for (const url of marcadas) {
@@ -1295,6 +1329,7 @@ export function RevisarEntregableDialog({
       const nuevaGaleria = galeriaFotosRef.current.map((u) => (u === vieja ? nueva : u));
       galeriaFotosRef.current = nuevaGaleria;
       fotosParaBorrarRef.current = fotosParaBorrarRef.current.filter((u) => u !== vieja);
+      setMarcadasVista(fotosParaBorrarRef.current);
       await guardarFotos.mutateAsync({
         id: entregable.id,
         fotos: nuevaGaleria,
@@ -1968,6 +2003,27 @@ export function RevisarEntregableDialog({
       )}
     >
       <input ref={inputReemplazoRef} type="file" accept="image/*" className="hidden" onChange={onReemplazarFoto} />
+      <ConfirmDialog
+        open={confirmarDesvincular}
+        onOpenChange={setConfirmarDesvincular}
+        title="Desvincular carpeta"
+        description={
+          <span>
+            El botón "Drive" dejará de llevar a{" "}
+            <span className="font-medium text-text-primary">
+              {carpetaLigada.data?.ruta.slice(1).map((r) => r.nombre).join(" / ") || "esta carpeta"}
+            </span>
+            . No se borra nada en Drive. Las fotos de esa carpeta que sigan en la galería se quitan con "Editar fotos" →
+            marcar → "Solo quitar".
+          </span>
+        }
+        confirmLabel="Desvincular"
+        destructive
+        onConfirm={() => {
+          setConfirmarDesvincular(false);
+          actualizarCarpetaFotos.mutate({ id: entregable.id, carpetaFotosUrl: "" });
+        }}
+      />
       <Dialog open={confirmarQuitar} onOpenChange={setConfirmarQuitar}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -2021,6 +2077,29 @@ export function RevisarEntregableDialog({
         </span>
         {entregable.carpetaFotosUrl ? (
           <>
+            {usuario.rol === "superadmin" && (
+              <span
+                className="flex max-w-[22rem] items-center gap-1 rounded-full border border-border bg-bg-secondary/60 py-1 pl-3 pr-1 text-xs"
+                title={entregable.carpetaFotosUrl}
+              >
+                <Folder className="h-3.5 w-3.5 shrink-0 text-accent/80" />
+                <span className="truncate">
+                  {carpetaLigada.data
+                    ? carpetaLigada.data.ruta.slice(1).map((r) => r.nombre).join(" / ") || "Biblioteca"
+                    : carpetaLigada.isLoading
+                      ? "Carpeta…"
+                      : "Carpeta vinculada"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setConfirmarDesvincular(true)}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+                  title="Desvincular esta carpeta del entregable"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            )}
             <a
               href={entregable.carpetaFotosUrl}
               target="_blank"
@@ -2081,7 +2160,7 @@ export function RevisarEntregableDialog({
       {puedeEditarMaterial && modoEditarGaleria && (
         <div className="flex flex-wrap items-center gap-2 rounded-md bg-bg-secondary/60 px-3 py-2 text-[11px] text-muted-foreground">
           <span className="mr-auto">
-            Flechas = mover. <RefreshCw className="inline h-3 w-3" /> = subir correccion (mismo lugar, conserva observaciones). X = marcar para quitar.
+            Toca una foto (o déjala presionada fuera de este modo) para marcarla; toca otras para sumarlas. Flechas = mover. <RefreshCw className="inline h-3 w-3" /> = subir correccion.
           </span>
           <button
             type="button"
@@ -2154,7 +2233,32 @@ export function RevisarEntregableDialog({
             >
               <button
                 type="button"
+                onPointerDown={() => {
+                  if (!puedeEditarMaterial) return;
+                  tocadoLargoRef.current = false;
+                  if (temporizadorPresionRef.current) clearTimeout(temporizadorPresionRef.current);
+                  temporizadorPresionRef.current = setTimeout(() => {
+                    tocadoLargoRef.current = true;
+                    setModoEditarGaleria(true);
+                    if (!fotosParaBorrarRef.current.includes(url)) onAlternarParaBorrar(url, true);
+                    if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate?.(30);
+                  }, 500);
+                }}
+                onPointerUp={() => temporizadorPresionRef.current && clearTimeout(temporizadorPresionRef.current)}
+                onPointerLeave={() => temporizadorPresionRef.current && clearTimeout(temporizadorPresionRef.current)}
+                onPointerCancel={() => temporizadorPresionRef.current && clearTimeout(temporizadorPresionRef.current)}
+                onContextMenu={(e) => puedeEditarMaterial && e.preventDefault()}
                 onClick={() => {
+                  if (tocadoLargoRef.current) {
+                    tocadoLargoRef.current = false;
+                    return;
+                  }
+                  // En "Editar fotos": tocar cualquier parte de la foto la marca/desmarca (no hace
+                  // falta atinarle a la X). Doble clic sigue abriendola en grande.
+                  if (modoEditarGaleria && puedeEditarMaterial) {
+                    onAlternarParaBorrar(url, !fotosParaBorrarRef.current.includes(url));
+                    return;
+                  }
                   if (modoSeleccion) {
                     setFotosComentando((actual) =>
                       actual.includes(i) ? actual.filter((x) => x !== i) : [...actual, i]
@@ -2164,8 +2268,14 @@ export function RevisarEntregableDialog({
                   }
                 }}
                 onDoubleClick={() => setFotoAmpliadaIndex(i)}
-                className="block w-full"
-                title={modoSeleccion ? "Clic para sumar/quitar de la seleccion — doble clic para ver" : "Ver y comentar"}
+                className="block w-full select-none [-webkit-touch-callout:none]"
+                title={
+                  modoEditarGaleria && puedeEditarMaterial
+                    ? "Clic para marcar/desmarcar — doble clic para ver"
+                    : modoSeleccion
+                      ? "Clic para sumar/quitar de la seleccion — doble clic para ver"
+                      : "Ver y comentar"
+                }
               >
                 <MiniaturaVideo
                   url={url}

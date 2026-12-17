@@ -371,3 +371,6 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - Galeria (Editar fotos): "Marcar todas"/"Desmarcar"; "Eliminar N marcadas" abre modal centrado: "Solo quitar" (no toca Drive) o "Quitar y borrar en Drive".
 - `api/drive-delete.ts`: sube por los padres; si el archivo esta en la Biblioteca fuera de "AV Control" responde 409 y no lo borra. Subidas de la app (AV Control) y viejas fuera de la Biblioteca se borran como antes.
 - tsc, lint:api, build OK. No probado en navegador ni contra Drive real.
+- Galeria fotos: dejar presionada una foto (0.5 s) la marca para quitar y entra a Editar fotos; con marcadas, tocar otra la suma/quita. tsc/build OK. No probado en navegador/celular.
+- Galeria fotos (superadmin): chip con la ruta de la carpeta ligada (carpetaFotosUrl) + X para desvincular (modal centrado, no borra nada en Drive). Al quitar todas las fotos se desvincula sola. tsc/build OK. No probado en navegador.
+- Galeria: en Editar fotos tocar cualquier parte de la foto marca/desmarca; marcas se pintan al instante (estado local, sin esperar servidor ni parpadeo con varias rapidas). tsc/build OK. No probado en navegador.
