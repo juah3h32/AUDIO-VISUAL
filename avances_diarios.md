@@ -365,3 +365,9 @@ Evidencia: commit 7102899 (push vercel-repo). Build OK. Deploy prod READY contro
 - tsc, lint:api, build OK. No probado en navegador ni contra Drive real. Sin deploy.
 - Fix: error React #310 al abrir entregable (useState de "vincular" quedo despues del return temprano). Movido arriba. Deploy inmediato.
 - Vincular fotos: ahora busca tambien en subcarpetas (hasta 300 carpetas / 2000 fotos), orden por ruta+nombre. tsc/lint/build OK. No probado contra Drive real.
+
+### 2026-12-17 - Quitar fotos vinculadas sin borrarlas de Drive
+- Bug: quitar fotos de la galeria las mandaba a la papelera de Drive, incluso las vinculadas desde una carpeta propia de la Biblioteca.
+- Galeria (Editar fotos): "Marcar todas"/"Desmarcar"; "Eliminar N marcadas" abre modal centrado: "Solo quitar" (no toca Drive) o "Quitar y borrar en Drive".
+- `api/drive-delete.ts`: sube por los padres; si el archivo esta en la Biblioteca fuera de "AV Control" responde 409 y no lo borra. Subidas de la app (AV Control) y viejas fuera de la Biblioteca se borran como antes.
+- tsc, lint:api, build OK. No probado en navegador ni contra Drive real.

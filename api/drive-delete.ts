@@ -81,6 +81,42 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
+  // Proteccion: nunca mandar a la papelera material de la Biblioteca (fotos vinculadas a un
+  // entregable desde una carpeta propia). Solo se borra lo que vive bajo "Biblioteca/AV Control"
+  // (subidas de la app) o fuera de la Biblioteca (subidas viejas, antes de centralizar).
+  try {
+    const raiz = process.env.BIBLIOTECA_DRIVE_FOLDER_ID?.trim();
+    if (raiz) {
+      let actual = id;
+      let hijoDeRaiz: string | null = null;
+      for (let i = 0; i < 20; i++) {
+        const r = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(actual)}?fields=name,parents&supportsAllDrives=true`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (!r.ok) break;
+        const meta = (await r.json()) as { name?: string; parents?: string[] };
+        const padre = meta.parents?.[0];
+        if (!padre) break;
+        if (padre === raiz) {
+          hijoDeRaiz = meta.name ?? "";
+          break;
+        }
+        actual = padre;
+      }
+      if (hijoDeRaiz !== null && hijoDeRaiz !== "AV Control") {
+        res.status(409).json({
+          error: "Ese archivo es de la Biblioteca: se quito del entregable, pero no se borra de su carpeta.",
+          protegido: true,
+        });
+        return;
+      }
+    }
+  } catch {
+    res.status(502).json({ error: "No se pudo verificar la carpeta del archivo; no se borro." });
+    return;
+  }
+
   try {
     const trashRes = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true`, {
       method: "PATCH",

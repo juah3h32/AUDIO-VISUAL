@@ -123,7 +123,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ArchivoDiseno, ArchivoDisenoSubtipo, Entregable, Prioridad, TipoMaterialApoyo, TipoUltimaActividad, UltimaActividadEntregable } from "@/types";
 
@@ -383,6 +383,7 @@ export function RevisarEntregableDialog({
   // Dialogo "Vincular fotos que ya estan en Drive" (superadmin). Aqui arriba, antes del
   // `return null` temprano: un hook despues de ese return rompe React (error #310).
   const [vincularAbierto, setVincularAbierto] = useState(false);
+  const [confirmarQuitar, setConfirmarQuitar] = useState(false);
   const [errorFecha, setErrorFecha] = useState<string | null>(null);
   const confirmarCambioFecha = async () => {
     if (!entregable || !fechaPropuesta) return;
@@ -1204,7 +1205,15 @@ export function RevisarEntregableDialog({
     marcarFotosParaBorrar.mutate({ id: entregable.id, fotosParaBorrar: nuevo });
   };
 
-  const onEliminarFotosMarcadas = async () => {
+  // Confirmacion centrada antes de quitar las marcadas: "solo quitar del entregable" (no toca
+  // Drive — para fotos vinculadas por error desde una carpeta propia) o "quitar y borrar en Drive".
+  const onMarcarTodasParaBorrar = (marcar: boolean) => {
+    const nuevo = marcar ? [...galeriaFotosRef.current] : [];
+    fotosParaBorrarRef.current = nuevo;
+    marcarFotosParaBorrar.mutate({ id: entregable.id, fotosParaBorrar: nuevo });
+  };
+
+  const onEliminarFotosMarcadas = async (borrarEnDrive: boolean) => {
     const marcadas = fotosParaBorrarRef.current;
     if (marcadas.length === 0) return;
     setErrorFotos(null);
@@ -1222,15 +1231,22 @@ export function RevisarEntregableDialog({
       comoHistorico: completandoHistorico,
     });
     marcarFotosParaBorrar.mutate({ id: entregable.id, fotosParaBorrar: [] });
+    if (!borrarEnDrive) return;
+    let protegidas = 0;
     for (const url of marcadas) {
       const fileId = extraerFileIdDrive(url);
       if (fileId) {
         try {
           await moverABasuraDrive(fileId);
-        } catch {
-          // best-effort — la foto ya se quito de la galeria de todos modos.
+        } catch (err) {
+          // best-effort — la foto ya se quito de la galeria de todos modos. Las de la Biblioteca
+          // el servidor se niega a borrarlas (se cuentan para avisar).
+          if (err instanceof Error && err.message.includes("Biblioteca")) protegidas++;
         }
       }
+    }
+    if (protegidas > 0) {
+      setErrorFotos(`${protegidas} foto(s) eran de una carpeta de la Biblioteca: se quitaron del entregable pero no se borraron de Drive.`);
     }
   };
 
@@ -1952,6 +1968,46 @@ export function RevisarEntregableDialog({
       )}
     >
       <input ref={inputReemplazoRef} type="file" accept="image/*" className="hidden" onChange={onReemplazarFoto} />
+      <Dialog open={confirmarQuitar} onOpenChange={setConfirmarQuitar}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-start gap-2">
+              <Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+              Quitar {fotosParaBorrar.length} foto{fotosParaBorrar.length === 1 ? "" : "s"}
+            </DialogTitle>
+            <DialogDescription>
+              "Solo quitar" las saca de este entregable y deja los archivos en Drive tal cual (úsalo si vinculaste una
+              carpeta por error). "Quitar y borrar" además las manda a la papelera de Drive; las fotos de carpetas de la
+              Biblioteca nunca se borran.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button type="button" variant="outline" onClick={() => setConfirmarQuitar(false)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="border-destructive/40 text-destructive hover:bg-destructive/10"
+              onClick={() => {
+                setConfirmarQuitar(false);
+                void onEliminarFotosMarcadas(true);
+              }}
+            >
+              Quitar y borrar en Drive
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                setConfirmarQuitar(false);
+                void onEliminarFotosMarcadas(false);
+              }}
+            >
+              Solo quitar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {/* Barra unica: resumen + Drive + modo editar. Antes eran 3-4 filas de botones sueltos
           arriba de la galeria. */}
       <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -2025,12 +2081,29 @@ export function RevisarEntregableDialog({
       {puedeEditarMaterial && modoEditarGaleria && (
         <div className="flex flex-wrap items-center gap-2 rounded-md bg-bg-secondary/60 px-3 py-2 text-[11px] text-muted-foreground">
           <span className="mr-auto">
-            Flechas = mover. <RefreshCw className="inline h-3 w-3" /> = subir correccion (mismo lugar, conserva observaciones). X = marcar para borrar.
+            Flechas = mover. <RefreshCw className="inline h-3 w-3" /> = subir correccion (mismo lugar, conserva observaciones). X = marcar para quitar.
           </span>
+          <button
+            type="button"
+            onClick={() => onMarcarTodasParaBorrar(fotosParaBorrar.length < galeriaFotos.length)}
+            className="flex shrink-0 items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-secondary"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {fotosParaBorrar.length < galeriaFotos.length ? "Marcar todas" : "Desmarcar todas"}
+          </button>
+          {fotosParaBorrar.length > 0 && fotosParaBorrar.length < galeriaFotos.length && (
+            <button
+              type="button"
+              onClick={() => onMarcarTodasParaBorrar(false)}
+              className="shrink-0 rounded-full px-2 py-1.5 text-xs text-muted-foreground hover:text-text-primary"
+            >
+              Desmarcar
+            </button>
+          )}
           {fotosParaBorrar.length > 0 && (
             <button
               type="button"
-              onClick={onEliminarFotosMarcadas}
+              onClick={() => setConfirmarQuitar(true)}
               disabled={guardarFotos.isPending}
               className="flex shrink-0 items-center gap-1.5 rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
             >
